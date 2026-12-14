@@ -48,7 +48,7 @@ for(const a of g.animations){
 }
 for(const im of g.images)im.bufferView=view(im.bufferView)
 Object.assign(g,{meshes,accessors,bufferViews:views,buffers:[{byteLength:end}]})
-g.asset.copyright='Kay Lousberg / KayKit Adventurers 1.0, CC0-1.0. Adapted for Spell Assembly.'
+g.asset.copyright='Kay Lousberg / KayKit Adventurers 1.0, CC0-1.0. Adapted for Runeforge.'
 const json=Buffer.from(JSON.stringify(g)),chunk=Buffer.alloc((json.length+3)&~3,32)
 json.copy(chunk)
 const words=(...ns)=>{const b=Buffer.alloc(ns.length*4);ns.forEach((n,i)=>b.writeUInt32LE(n,i*4));return b}
