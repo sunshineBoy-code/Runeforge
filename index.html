@@ -1,0 +1,122 @@
+<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>法术拼装师 · 灰烬圣堂</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head>
+<body>
+<svg id="sprites" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="metal" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#956037"/><stop offset=".45" stop-color="#ffe1a6"/><stop offset="1" stop-color="#90512e"/></linearGradient>
+<symbol id="crest" viewBox="0 0 200 130">
+<g stroke="url(#metal)" fill="none">
+<path d="M100 4L130 66 100 126 70 66Z M100 19L120 66 100 113 80 66Z" fill="#130e0bba"/>
+<circle cx="100" cy="66" r="42"/><circle cx="100" cy="66" r="38" stroke-dasharray="1 4"/>
+<path d="M0 66H67M133 66H200M23 62L55 66 23 70 33 66ZM177 62L145 66 177 70 167 66ZM47 28L84 53 51 40 75 43M153 28L116 53 149 40 125 43M47 104L84 79 51 92 75 89M153 104L116 79 149 92 125 89"/>
+<path d="M100 0V50L89 68 100 96 111 68 100 50 M100 94V130M53 66L71 61 80 66 71 71ZM147 66L129 61 120 66 129 71Z" fill="url(#metal)"/>
+<path d="M100 42L113 68 100 92 87 68Z" fill="#851c0c"/><path d="M100 50L106 68 100 80 94 68Z" fill="#ffac44"/>
+</g></symbol>
+<symbol id="volume" viewBox="0 0 24 24"><path d="M3 9H7L13 4V20L7 15H3Z"/><path class="waves" d="M16 8Q20 12 16 16M19 5Q26 12 19 19"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M9 9L13 5A5 5 0 0 1 20 12L16 16M15 15L11 19A5 5 0 0 1 4 12L8 8M8 16L16 8"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q6 3 2 5V19Q6 17 12 20Q18 17 22 19V5Q18 3 12 6V20"/></symbol>
+</defs></svg>
+<div id="game"></div>
+<div id="hud" hidden>
+ <output id="fps" hidden></output><output id="queued"></output>
+ <section id="stats"><strong>灰烬圣堂</strong><span id="clock"></span><span id="jobLabel"></span><span id="score"></span></section>
+ <button id="atlasOpen">Tab　地牢路线</button><div id="status"></div><button id="equipment">C　装备与属性</button>
+ <div id="runHud" hidden><div id="objective"></div><div id="locality"></div><div id="talents"></div><div id="meter"></div><div id="gauge"><i></i></div><div id="buffs"></div><div id="tally"></div></div>
+ <div id="proclamation" hidden></div>
+ <div id="bossHud" hidden><strong></strong><div><i></i></div><small></small></div>
+ <button id="formulaBar"><b>B　拼装</b><span id="formula"></span><b>E</b><span id="charge"></span><em id="window"></em></button><div id="bar"><div id="barrier" hidden><i></i><b></b></div>
+ <div class="orb" id="health"><div></div><span>100</span><small>生命</small></div>
+ <div id="spells"><div id="active"></div><div id="rack"><div id="slots"></div><button id="power" aria-label="职业技能"><i></i><b>Q</b><span></span></button></div><div id="evade"><i></i><span></span></div></div>
+ <div class="orb" id="mana"><div></div><span>100</span><small>魔力</small></div>
+ </div>
+ <section id="party" hidden aria-label="团队状态"></section>
+ <div id="fallen" hidden role="status"></div>
+</div>
+<main id="menu"><button id="account">◆　账号与组队</button>
+ <div id="sparks"></div>
+ <section id="hero">
+  <svg class="crest"><use href="#crest"/></svg>
+  <h1>法术拼装师</h1>
+  <div class="subtitle">SPELL ASSEMBLY</div>
+  <p id="outcome" hidden></p>
+  <div id="modes"><button id="story">第一章</button><button id="campaign" title="灰烬圣堂 → 霜骨深渊">双章远征</button><button id="endless">无尽</button></div>
+  <div id="jobs" role="group" aria-label="选择职业"></div>
+  <div id="talent"><strong></strong><span></span></div>
+  <div id="branches"></div><p id="hint"></p>
+  <button id="go"><span>开始试炼</span></button>
+  <div class="actions"><button id="prepare">B　法术拼装</button><i></i><button id="preview">角色预览</button><i></i><button id="copy"><svg><use href="#link"/></svg>邀请队友</button><i></i><button id="guide"><svg><use href="#book"/></svg>操作指南</button></div>
+ </section>
+ <button id="continueRun" hidden>继续对局</button><div id="seedBox"><label for="seed">地图种子</label><input id="seed" placeholder="留空随机生成" autocomplete="off"></div><button id="mode"></button><footer><span><b>◆</b> 灰烬圣堂　·　堕落守门人</span><span>V 0.9.1</span></footer>
+</main>
+<section id="loot" hidden aria-label="章节进度"><div id="altar">
+ <small id="stage"></small><small id="awayLoot"></small><h2 id="title"></h2><p id="summary"></p><div id="choices"></div>
+ <div id="collection"></div><div id="verdict"></div>
+ <div id="gifts"></div><div id="rest"><span></span><button id="restGear">C　装备</button><button id="restForge">B　商店与拼装</button><button id="tonic">饮用药剂</button></div><div id="options"><button id="previewRoad">查看路线</button><button class="saveRun" id="saveLoot">保存并离开</button><button id="back">退出本局</button><button id="again">重抽通用牌　× 1</button><button id="confirm">确认并选路</button></div>
+ </div></section>
+<section id="gallery" hidden>
+ <div class="folio">
+  <small>EMBER MAGE</small>
+  <h2>灰烬法师</h2>
+  <button id="switchActor">查看噬魂者　›</button>
+  <div id="motions"></div>
+  <p>拖动旋转　·　滚轮缩放</p>
+  <button id="return">‹　返回主菜单</button>
+ </div>
+</section>
+<nav>
+ <button id="invite" class="tool" title="复制本机联机链接" hidden><svg><use href="#link"/></svg></button>
+ <button id="help" class="tool" title="操作指南" hidden><svg><use href="#book"/></svg></button>
+ <button id="settings" class="tool" aria-label="游戏设置" title="游戏设置">⚙</button>
+ <button id="audio" class="tool" title="静音"><svg><use href="#volume"/></svg></button>
+ <button id="full" class="tool" title="切换全屏"><svg><use href="#expand"/></svg></button>
+</nav>
+<dialog><form method="dialog">
+ <button aria-label="关闭" id="close">×</button>
+ <h2>操作指南</h2><p>第一章按 Tab 查看路线。四场主线战斗后选牌，额外战斗只给战利品。全队各投一票，最高票平局时随机抽取。红色扇形亮起时，离开攻击范围或闪避。</p>
+ <dl><dt>团队协作</dt><dd>G 标记鼠标位置。靠近倒地队友，按住 R 救援 3 秒。移动、攻击、施法、受伤或松手会中断。每人每个战斗房间可被救一次，恢复 35% 生命并获得 2 秒保护。</dd><dt>断线重返</dt><dd>意外断线保留 90 秒。刷新原标签页后点「重返小队」。直接退出会放弃角色。服务重启后会尝试恢复最近存档。</dd><dt>场景互动</dt><dd>靠近后按 F 破坏物件、启动符文石或领取西北密室宝藏。</dd><dt>移动</dt><dd>W A S D　或　鼠标右键</dd><dt>步行</dt><dd>按住 Shift 移动</dd><dt>瞄准攻击</dt><dd>鼠标左键 · 按住连发</dd><dt>闪避</dt><dd>空格 · 冷却 2 秒</dd><dt>切换攻击</dt><dd>数字 1 – 3，法师可选 1 – 6</dd><dt>职业技能</dt><dd>按 Q 或点击技能栏右侧图标</dd><dt>装备与属性</dt><dd>C 查看、穿戴、替换或出售。战斗不会暂停。</dd><dt>法术拼装</dt><dd>B 拼装 · 鼠标瞄准，E 施放</dd><dt>三维镜头</dt><dd>鼠标滚轮缩放</dd><dt>探索地图</dt><dd>M　显示或收起</dd><dt>关闭指南</dt><dd>Esc</dd></dl>
+ <p>第一章从职业基础符文起步，掉落自动进入个人背包。清场后选一枚免费符文，按 B 购买、合成或换装。同名符文自动使用最高品质，本局结束后清空。无尽试炼可自由拼装。</p><p>机关红圈倒计时后触发。火焰融化冰面，冰霜封住火口，雷电穿过水面时传导。靠近木桶、残柱、宝箱、书架或暗墙按 F，也可用攻击破坏。蓝绿色符文石打开西北密室，每人可单独领一次宝藏。</p><p id="pathGuide"></p><p id="jobGuide"></p>
+ <p>直击基础暴击率为 18%，实际暴击率见 C 面板，造成 1.75 倍直击伤害，可打断普通敌人蓄力。法师的 4、6 号法术留下火场，持续 2.4 秒。队友共享视野。第一章护盾最多为生命上限的 30%，减伤最多 80%。守门人免疫硬控，冻结改为施加霜印，使非灼烧伤害提高 25%。</p>
+ <p>第一章中靠近红球恢复 9 生命，蓝球补充 20 魔力。所有掉落仅本人可见和获取。紫晶给本人 3 金币和 7 秒护盾。清场自动收取本人的金币和紫晶。选牌时可花 8 金币恢复 22 生命，每间一次。</p>
+ <details id="bestiary"><summary>怪物图鉴 · 弱点与应对</summary>
+ <p>食尸鬼会从侧翼接近，注意留出撤退通道。猎犬会沿红线扑击，绕开盾卫正面，优先击败唤魂者。冰冻墓卫造成生命伤害时会冻结你 0.4 秒，每 4 秒至多一次，死亡爆炸墓卫倒下时记得离开红圈。</p>
+ <p>盾卫会站到咒术师或唤魂者身前。绕到背后或冻结后再攻击。咒术师锁定落点后离开红圈，唤魂者能召唤食尸鬼，也会治疗受伤同伴。</p>
+ <p>精英墓卫最多携带两种词缀。吸血靠命中回血，迅捷追击更快，分裂会留下两只小猎犬。狂暴在半血时增强，护盾会先吸收伤害，元素强化会额外标记脚下区域。</p>
+ <p>堕落守门人 · 第一阶段引开落点，第二阶段横移避开冲锋，第三阶段分散躲避震波。每两轮大招后有 5 秒破防期，承伤增加 25%。</p></details>
+ <p>邀请链接仅限本机使用，最多 4 人。战斗中查看指南不会暂停游戏。</p>
+ <p>Q、E 可在冷却结束前 0.1 秒预输入一次。连击只统计本人直击，不增加伤害。</p>
+ <div class="options">
+ <label><input id="shake" type="checkbox" checked> 命中震动</label>
+ <label><input id="feedback" type="checkbox" checked> 命中标记与连击</label>
+ <label><input id="showFps" type="checkbox"> 显示帧率</label>
+ <label id="qualityRow">3D 分辨率 <select id="quality"><option value="auto">自动</option><option value="full">原生</option><option value="mid">均衡</option><option value="low">流畅</option></select></label>
+ </div>
+ <section id="saveBox" hidden><div id="saveTime"></div><p>每 5 秒自动保存。单人或全队保存离开后可在本浏览器继续，保留 24 小时。队友仍在线时，原席位只保留 90 秒。</p><button type="button" class="saveRun" id="saveRun">保存并离开</button></section>
+ <button type="button" id="leaveRun" hidden>退出本局，返回选角</button>
+ </form></dialog>
+<dialog id="workbench" aria-labelledby="design">
+ <button id="dismiss" aria-label="关闭拼装">×</button>
+ <header>法 术 拼 装　 /　 E</header><h2 id="design"></h2>
+ <div id="bazaar" hidden></div><div id="values"></div><div id="matrices"></div><p id="rules"></p>
+ <div class="inscription"><button id="defaultKit">职业推荐</button><button id="inscribe">装备法术</button></div>
+</dialog>
+<dialog id="armory" aria-label="装备与属性">
+ <header><b>装备与属性</b><span id="purse"></span><button id="gearClose" aria-label="关闭装备">×</button></header>
+ <div id="readout"></div><div id="timings"></div><div id="record"></div>
+ <section id="gearBody"><div><h3>已穿戴</h3><div id="outfit"></div><h3 id="bagTitle"></h3><div id="pack"></div></div>
+ <aside><div id="inspect"></div><div id="sets"></div></aside></section>
+ <div id="gearTip" role="status"></div>
+</dialog>
+<dialog id="atlas" aria-labelledby="atlasTitle">
+ <header><span>灰烬圣堂　/　远征路线</span><button id="atlasClose">关闭　×</button><button class="saveRun" id="saveRoute">保存并离开</button><button id="atlasExit">退出本局</button></header>
+ <h2 id="atlasTitle"></h2><div id="progress"></div><small id="awayRoute"></small>
+ <div id="road"></div><div id="tieNote"></div><p id="routeNote"></p>
+ <div id="routeChoices"></div>
+ <footer>地图种子　<button id="seedValue" title="点击复制"></button></footer>
+</dialog>
+<dialog id="shelfRuns"><form method="dialog"><button id="closeRuns" aria-label="关闭存档">×</button><h2>继续对局</h2><p>选择本机保存的未结束对局。在线小队的席位只保留 90 秒，整队暂停最长保留 24 小时。</p><section id="runList"></section></form></dialog>
+<div id="saveMessage" role="status" hidden></div>
+<div id="connection" role="status" aria-live="polite" hidden></div>
+<div id="notice" role="status" hidden></div>
+<script type="module" src="/client.ts"></script></body></html>

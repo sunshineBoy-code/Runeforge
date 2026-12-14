@@ -1,0 +1,35 @@
+#partyTalk{display:none;position:fixed;bottom:19%;left:2%;z-index:15;background:#120e0bea;border:1px solid #97673e;padding:10px;color:#ffe0af;font-size:14px;pointer-events:auto}
+.accountFight #partyTalk{display:block}
+#partyTalk summary{cursor:pointer}
+#partyTalk div,.talk{max-height:148px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#f4c893;padding:8px;background:#0f0b09}
+#partyTalk div{width:min(310px,65vw)}
+#partyTalk input{width:100%;padding:8px;color:white;background:#251c16;border:1px solid #936c42}
+#hall .hrow span{min-width:0}
+#hall .hrow button{padding:6px}
+#finalReport,#hall{width:min(660px,94vw);max-height:88vh;overflow:auto}
+#finalReport{color:#f2d6aa;background:radial-gradient(ellipse at top,#432c1f,#110e0c 70%);text-align:center}
+#finalReport::backdrop{background:#090807bf;backdrop-filter:blur(6px)}
+#finalReport button{padding:12px 32px;margin-top:20px;background:#e4bd81;color:#25180e;font:600 16px var(--serif)}
+.metrics,.gearList{display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(102px,1fr))}
+.metrics div,.gearList span,.runCard{padding:12px;background:#170f0d;border:1px solid #91603b77}
+.metrics b{display:block;color:#ffda91;font-size:18px}
+.gearList{grid-template-columns:repeat(2,1fr);font-size:13px}
+.runCard summary{cursor:pointer;color:#f6ce91}
+
+#account{position:absolute;top:18px;left:50%;transform:translateX(-50%);z-index:6;background:#1b1410eb;border:1px solid #ac8353;color:#ffdfa1;font:600 15px var(--serif);padding:10px 22px;letter-spacing:2px}
+#hall{width:min(660px,94vw);max-height:88vh;overflow:auto;line-height:1.6;text-align:left}
+#hall::backdrop{background:#080609bc;backdrop-filter:blur(6px)}
+#hall button,#hall select,#hall input{padding:10px 14px;margin:5px 4px 5px 0;color:#ffe2ad;background:#291c16;border:1px solid #906741;font:15px var(--serif)}
+#hall button:hover,#account:hover{color:white;background:#784329}
+#hall input{display:block;width:100%;margin-right:0;box-sizing:border-box;background:#100e0d}
+#hall small,#hall h3{letter-spacing:2px;color:#d6ae78}
+#hall{box-sizing:border-box;max-width:95vw;padding:clamp(14px,4vw,32px);overflow-wrap:anywhere}
+#hall nav{position:static;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:14px 0}
+#hall nav button{margin:0;min-width:0;padding:10px 0;white-space:nowrap}
+#hall nav button[aria-current="page"]{background:#61391f;color:#ffdf9c;border-color:#dfa55e}
+#hall .hrow{flex-wrap:wrap;gap:4px}
+#hall select{max-width:100%;box-sizing:border-box}
+@media(max-width:600px){#hall nav{grid-template-columns:repeat(4,minmax(0,1fr))}#hall nav button{font-size:13px}}
+@media(max-width:345px){#hall nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#hall .hrow{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #ab815144;overflow-wrap:anywhere}
+#hall #hmsg{color:#ffb789}#hall #hmsg:empty{display:none}

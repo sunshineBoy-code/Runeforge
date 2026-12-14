@@ -1,0 +1,18 @@
+#settings{font-size:23px}
+#preferences{box-sizing:border-box;width:min(770px,96vw);max-height:92dvh;padding:clamp(15px,3vw,30px);overflow:auto;color:#f4deb8}
+#preferences header,#preferences .prefFoot,#preferences label,#preferences [data-bind]{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#preferences header{border-bottom:1px solid #966b4380;padding-bottom:14px}
+#preferences h2{text-align:left;font-size:24px;letter-spacing:4px;margin-top:6px}
+#preferences small,#preferences h3,#preferences b{color:#efc37b;letter-spacing:1px}
+#preferences button,#preferences select{background:#291b15;color:#eed9b2;border:1px solid #835b39;padding:8px;font:14px var(--serif)}
+#preferences button:hover,#preferences .capture{border-color:#ffc468;background:#5a3722}
+.prefGrid{display:grid;grid-template-columns:1fr 1fr;gap:30px}
+.bindGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#preferences label{min-height:38px;font-size:14px}
+#preferences input{accent-color:#d8a457}
+#preferences input[type=range]{flex:1;width:40px}
+#preferences output{width:40px;text-align:right}
+#preferences .prefFoot{position:static;border-top:1px solid #966b4380;padding-top:12px;font-size:12px;color:#cbb89c;letter-spacing:normal;transform:none;width:auto}
+#preferences button{white-space:nowrap}
+@media(max-width:690px){.prefGrid{grid-template-columns:1fr;gap:0}#preferences .prefFoot{flex-wrap:wrap}}
+@media(max-width:520px){body>nav{gap:4px;right:6px;top:7px}body>nav .tool{width:30px;height:30px}#menu #account{top:54px;font-size:12px;padding:7px 12px}}
