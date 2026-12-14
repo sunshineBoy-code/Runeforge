@@ -508,7 +508,7 @@ socket.on('disconnect',reason=>{
  problem=reason==='ping timeout'?'服务心跳超时':'游戏连接中断'
  reportConnection()
 })
-socket.on('disconnect',()=>{theme('menu');hideReport();document.body.classList.remove('accountFight');dialog.close();atlas.close();armory.close();clearDrafts();bench.close();rewards.hide();waitingForDeath=0;resetInput();w=undefined;dead=false;display(false);$('#go span').textContent='重新连接';$('#outcome').hidden=true;$('h1').textContent='法术拼装师'
+socket.on('disconnect',()=>{theme('menu');hideReport();document.body.classList.remove('accountFight');dialog.close();atlas.close();armory.close();clearDrafts();bench.close();rewards.hide();waitingForDeath=0;resetInput();w=undefined;dead=false;display(false);$('#go span').textContent='重新连接';$('#outcome').hidden=true;$('h1').textContent='符文铸师'
  if(paused){paused=false;exitToMenu()}
  else if(continuing&&!socket.active){continuing=undefined;exitToMenu()}
 })
