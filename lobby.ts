@@ -131,7 +131,7 @@ export function mountHall(play:(code:string,job:Role,story:boolean,campaign:bool
  document.getElementById('account')!.onclick=()=>{socket.connect();data=null;last='';draw();box.showModal();void refresh(true)}
  let seen=''
  setInterval(async()=>{
-  if(!sessionToken())return
+  if(!sessionToken()||document.hidden)return
   if(!socket.connected){socket.connect();return}
   if(box.open){if(data&&['好友','队伍','消息'].includes(tab))void refresh();return}
   const r=await call('state')
@@ -146,5 +146,6 @@ export function mountHall(play:(code:string,job:Role,story:boolean,campaign:bool
    if(!dock.open)dock.querySelector('summary')!.textContent='队伍消息 •'
   }
  },cfg.poll)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&box.open&&sessionToken())void refresh()})
  dock.ontoggle=()=>{if(dock.open)dock.querySelector('summary')!.textContent='队伍消息'}
 }

@@ -59,7 +59,7 @@ socket.on('occupied',()=>toast('原角色尚在线，请稍后重试'))
 const connection=$('#connection')
 let attempt=0,exhausted=false,interrupted=false,problem=''
 function reportConnection(){
- const next=exhausted?'已停止自动重试。请运行 Play.cmd，确认服务就绪后点击「重新连接」。':
+ const next=exhausted?'已停止自动重试。请检查网络连接，确认服务恢复后点击「重新连接」。':
   '自动重连 '+Math.min(attempt+1,reconnect.reconnectionAttempts)+' / '+reconnect.reconnectionAttempts
  connection.textContent=problem+'（'+location.host+'） · '+next
  connection.hidden=false

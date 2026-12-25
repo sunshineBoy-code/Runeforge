@@ -11,6 +11,16 @@ import {lifetime} from './journal.ts'
 const derive=promisify(scrypt)
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const policy={characters:4,sessionDays:7,history:records.recent,minPassword:8,maxPassword:128}
+const trustProxy=['1','true'].includes((process.env.SPELL_TRUST_PROXY||'').toLowerCase())
+function clientIp(s:any){
+ if(trustProxy){
+  const fwd=s.handshake?.headers?.['x-forwarded-for']
+  if(typeof fwd==='string'&&fwd.trim())return fwd.split(',')[0].trim()
+  const real=s.handshake?.headers?.['x-real-ip']
+  if(typeof real==='string'&&real.trim())return real.trim()
+ }
+ return String(s.handshake?.address||'unknown')
+}
 function check(ok:unknown,msg='操作无效'){if(!ok)throw new RangeError(msg)}
 export async function hall(io:Server,pool:Pool,port:number){
  const query=async(sql:string,...args:any[]):Promise<any>=>(await pool.execute(sql,args))[0]
@@ -49,6 +59,13 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
  await query('DELETE FROM spell_rooms WHERE port=? AND code NOT IN (SELECT code FROM spell_members)',port)
  const live=new Map<any,number>(),fight=new Set<any>(),gone=new Map<number,number>()
  const logs=new Map<string,string[]>(),rates=new Map<number,number[]>()
+ const authRates=new Map<string,number[]>(),hostRates=new Map<number,number[]>()
+ function allow(bucket:Map<any,number[]>,key:any,limit:number,windowMs:number,now=Date.now()){
+  const list=bucket.get(key)||[]
+  while(list.length&&now-list[0]>=windowMs)list.shift()
+  if(list.length>=limit){bucket.set(key,list);return false}
+  list.push(now);bucket.set(key,list);return true
+ }
  const invites=new Map<number,{code:string,name:string,from:number,until:number}>()
  const status=(id:number)=>{let state='离线';for(const [s,u] of live)if(u===id){if(fight.has(s))return '战斗中';state='在线'}return state}
  function track(s:any,id:number,battle=false){
@@ -63,22 +80,29 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
   const lines=logs.get(code)||[]
   lines.push(line);logs.set(code,lines.slice(-cfg.history))
  }
- setInterval(()=>void serial(async()=>{
+ const hostTimer=setInterval(()=>void serial(async()=>{
+  const now=Date.now()
+  for(const [k,v] of authRates)if(!v.length||now-v[v.length-1]>=60000)authRates.delete(k)
+  for(const [k,v] of hostRates)if(!v.length||now-v[v.length-1]>=60000)hostRates.delete(k)
+  for(const [k,v] of rates)if(!v.length||now-v[v.length-1]>=cfg.window)rates.delete(k)
   for(const r of await query('SELECT code,host FROM spell_rooms WHERE port=?',port)){
    if(status(r.host)!=='离线')continue
-   if(!gone.has(r.host))gone.set(r.host,Date.now())
-   if(Date.now()-gone.get(r.host)!<cfg.host)continue
+   if(!gone.has(r.host))gone.set(r.host,now)
+   if(now-gone.get(r.host)!<cfg.host)continue
    const next=(await query('SELECT uid FROM spell_members WHERE code=? ORDER BY uid',r.code)).find((p:any)=>status(p.uid)!=='离线')
    if(next){await query('UPDATE spell_rooms SET host=? WHERE code=? AND host=?',next.uid,r.code,r.host);post(r.code,'系统 · 房主离线，已自动转让')}
   }
  }).catch(()=>{}),1000).unref()
  io.of('/hall').on('connection',s=>s.on('action',async(a,reply)=>{
-  if(typeof reply!=='function')return
+  if(typeof reply!=='function'||!a||typeof a!=='object')return
   try{
    const op=a.op
    if(op==='login'||op==='register'){
+    const ip=clientIp(s)
+    check(allow(authRates,'ip:'+ip,op==='register'?6:15,60000),'操作过于频繁，请 1 分钟后再试')
     check(typeof a.login==='string'&&/^[a-zA-Z0-9_]{3,32}$/.test(a.login),'账号需 3–32 位字母、数字或下划线')
     check(typeof a.password==='string'&&a.password.length>=policy.minPassword&&a.password.length<=policy.maxPassword,'密码需 8–128 位')
+    check(allow(authRates,'u:'+a.login.toLowerCase(),10,60000),'该账号尝试过于频繁，请稍后再试')
     let [u]=await query('SELECT * FROM spell_users WHERE login=?',a.login)
     if(op==='register'){
      check(!u,'账号已存在')
@@ -94,9 +118,50 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
    const u=await user(a.token)
    if(!u)return reply({expired:true})
    const id=u.id
+   track(s,id)
+   if(op==='records'){
+    const board=async(mode:string)=>{
+     const order='ticks '+(mode==='endless'?'DESC':'ASC')+',kills DESC,ended ASC,uid ASC,code ASC'
+     return query("SELECT nick,ticks,kills FROM (SELECT uid,code,ticks,kills,ended,ROW_NUMBER() OVER(PARTITION BY uid ORDER BY "+order+") pos"+base+"WHERE valid=1 AND mode=? AND result=?) ranked JOIN spell_users ON uid=id WHERE pos=1 ORDER BY "+order+" LIMIT "+records.top,mode,mode==='endless'?'lost':'won')
+    }
+    const [best,recent,campaign,story,endless]=await Promise.all([
+     bestFor(id),
+     query('SELECT hero,result,kills,seconds,ended,valid,detail FROM spell_history LEFT JOIN spell_records USING(uid,code) WHERE uid=? ORDER BY ended DESC LIMIT '+records.recent,id),
+     board('campaign'),board('story'),board('endless')
+    ])
+    return reply({best,recent,campaign,story,endless})
+   }
+   if(op==='state'){
+    s.join('friend'+id)
+    const [m,chars,rooms,history,statsRows,friends]=await Promise.all([
+     member(id),
+     query('SELECT id,name,job FROM spell_characters WHERE uid=?',id),
+     query('SELECT code,nick,MAX(md.mode) mode,MAX(title) title,MAX(spell_locks.digest IS NOT NULL) locked,COUNT(*) AS size FROM spell_rooms LEFT JOIN spell_locks USING(code) LEFT JOIN spell_modes md USING(code) JOIN spell_members USING(code) JOIN spell_users ON host=id WHERE port=? AND started=0 GROUP BY code,nick',port),
+     query('SELECT hero,result,kills,seconds,ended FROM spell_history WHERE uid=? ORDER BY ended DESC LIMIT '+policy.history,id),
+     query("SELECT SUM(seconds) AS duration,SUM(kills) AS kills,SUM(result='won') AS wins FROM spell_history WHERE uid=?",id),
+     query('SELECT id,nick,login,accepted,sender FROM spell_friends JOIN spell_users ON id=IF(sender=?,recipient,sender) WHERE sender=? OR recipient=?',id,id,id)
+    ])
+    const [stats]=statsRows
+    const team=m?await query('SELECT m.uid,name,job,ready FROM spell_members m JOIN spell_characters ON cid=id WHERE code=?',m.code):[]
+    if(m)delete m.ticket
+    const onlineUids=new Set<number>()
+    for(const f of [...friends,...team]){
+     const uid=f.id||f.uid
+     f.status=status(uid)
+     if(f.status==='在线')onlineUids.add(uid)
+    }
+    if(onlineUids.size){
+     const ids=[...onlineUids]
+     const inRoom=await query('SELECT DISTINCT m.uid FROM spell_members m JOIN spell_rooms r USING(code) WHERE r.port=? AND m.uid IN ('+ids.map(()=>'?').join(',')+')',port,...ids)
+     const busy=new Set(inRoom.map((x:any)=>x.uid))
+     for(const f of [...friends,...team])if(f.status==='在线'&&busy.has(f.id||f.uid))f.status='组队中'
+    }
+    const inv=invites.get(id)
+    if(inv&&inv.until<=Date.now()){post(inv.code,'系统 · 邀请已过期');invites.delete(id)}
+    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends})
+   }
    await serial(async()=>{
     const m=await member(id)
-    track(s,id)
     if(op==='chat'){
      check(m&&typeof a.text==='string'&&a.text.trim()&&Array.from(a.text).length<=cfg.length,'消息需 1–100 字')
      const times=rates.get(id)||[];rates.set(id,times)
@@ -138,6 +203,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
      const pass=String(a.pass||''),title=String(a.title||u.nick+' 的队伍').slice(0,cfg.name)
      check(pass.length<=cfg.password,'密码过长')
      if(op==='host'){
+      check(allow(hostRates,id,6,60000),'建房过于频繁，请稍后再试')
       const salt=randomBytes(16).toString('hex')
       await query('INSERT INTO spell_modes VALUES(?,?)',code,a.mode==='endless'?'endless':a.mode==='campaign'?'campaign':'story')
       await query('INSERT INTO spell_locks VALUES(?,?,?,?)',code,title,salt,pass?await derive(pass,salt,64):null)
@@ -176,32 +242,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
      invites.set(target,{from:id,name:u.nick,code:m.code,until:Date.now()+cfg.invite})
      io.of('/hall').to('friend'+target).emit('invite',{name:u.nick,code:m.code})
     }
-    if(op==='records'){
-     const board=async(mode:string)=>{
-      const order='ticks '+(mode==='endless'?'DESC':'ASC')+',kills DESC,ended ASC,uid ASC,code ASC'
-      return query("SELECT nick,ticks,kills FROM (SELECT uid,code,ticks,kills,ended,ROW_NUMBER() OVER(PARTITION BY uid ORDER BY "+order+") pos"+base+"WHERE valid=1 AND mode=? AND result=?) ranked JOIN spell_users ON uid=id WHERE pos=1 ORDER BY "+order+" LIMIT "+records.top,mode,mode==='endless'?'lost':'won')
-     }
-     const best=await bestFor(id)
-     const recent=await query('SELECT hero,result,kills,seconds,ended,valid,detail FROM spell_history LEFT JOIN spell_records USING(uid,code) WHERE uid=? ORDER BY ended DESC LIMIT '+records.recent,id)
-     return reply({best,recent,campaign:await board('campaign'),story:await board('story'),endless:await board('endless')})
-    }
-    if(op!=='state')return reply({ok:true})
-    s.join('friend'+id)
-    const chars=await query('SELECT id,name,job FROM spell_characters WHERE uid=?',id)
-    const rooms=await query('SELECT code,nick,MAX(md.mode) mode,MAX(title) title,MAX(spell_locks.digest IS NOT NULL) locked,COUNT(*) AS size FROM spell_rooms LEFT JOIN spell_locks USING(code) LEFT JOIN spell_modes md USING(code) JOIN spell_members USING(code) JOIN spell_users ON host=id WHERE port=? AND started=0 GROUP BY code,nick',port)
-    const team=m?await query('SELECT m.uid,name,job,ready FROM spell_members m JOIN spell_characters ON cid=id WHERE code=?',m.code):[]
-    const history=await query('SELECT hero,result,kills,seconds,ended FROM spell_history WHERE uid=? ORDER BY ended DESC LIMIT '+policy.history,id)
-    const [stats]=await query("SELECT SUM(seconds) AS duration,SUM(kills) AS kills,SUM(result='won') AS wins FROM spell_history WHERE uid=?",id)
-    const friends=await query('SELECT id,nick,login,accepted,sender FROM spell_friends JOIN spell_users ON id=IF(sender=?,recipient,sender) WHERE sender=? OR recipient=?',id,id,id)
-    if(m)delete m.ticket
-    for(const f of [...friends,...team]){
-     const uid=f.id||f.uid
-     f.status=status(uid)
-     if(f.status==='在线'&&await member(uid))f.status='组队中'
-    }
-    const inv=invites.get(id)
-    if(inv&&inv.until<=Date.now()){post(inv.code,'系统 · 邀请已过期');invites.delete(id)}
-    reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends})
+    return reply({ok:true})
    })
   }catch(e:any){reply({error:e instanceof RangeError?e.message:e.code==='ER_DUP_ENTRY'?'名称重复或已有队伍':'操作失败，请稍后重试'})}
  }))
@@ -229,9 +270,10 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
   for(const name of readdirSync(dir))if(name.endsWith('.json'))await flush(dir+'/'+name)
  })}
  await retry()
- setInterval(()=>void retry().catch(()=>console.error('战绩待重试')),cfg.retry).unref()
+ const retryTimer=setInterval(()=>void retry().catch(()=>console.error('战绩待重试')),cfg.retry).unref()
  return {
   track,
+  close(){clearInterval(hostTimer);clearInterval(retryTimer)},
   async seat(token:string,code:string){
    const u=await user(token),m=u&&await member(u.id)
    return m?.started&&m.code===code?m:null

@@ -1,0 +1,15 @@
+node_modules
+dist
+.git
+saves
+*.log
+.env
+.env.local
+.env.*
+!.env.example
+*.zip
+*.cmd
+*.pem
+*.key
+*.pfx
+/*.png
