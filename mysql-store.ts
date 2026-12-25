@@ -23,9 +23,10 @@ export function settings():PoolOptions{
  if(existsSync('.env.local'))process.loadEnvFile('.env.local')
  const {MYSQL_USER:user,MYSQL_PASSWORD:password,MYSQL_HOST:host='127.0.0.1',MYSQL_DATABASE:database='spell_assembly'}=process.env
  const port=Number(process.env.MYSQL_PORT||3306)
+ const connectionLimit=Math.min(64,Math.max(4,Number(process.env.MYSQL_POOL_SIZE||16)))
  if(!user||!Number.isInteger(port)||port<1||port>65535||!database||!/^[a-zA-Z0-9_]+$/.test(database))
   throw Object.assign(Error('MySQL 配置无效'),{code:'INVALID_MYSQL_CONFIG'})
- return {user,password,host,port,database,connectTimeout:4000,connectionLimit:4,queueLimit:32,enableKeepAlive:true}
+ return {user,password,host,port,database,connectTimeout:4000,connectionLimit,queueLimit:128,enableKeepAlive:true}
 }
 export class MyJournal{
  pool:Pool

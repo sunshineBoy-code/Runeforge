@@ -26,6 +26,10 @@ import {readFileSync,readFile} from 'node:fs'
 import {World,player} from './world.ts'
 const http=createServer()
 const serve:import('node:http').RequestListener=(req,res)=>{
+ res.setHeader('X-Content-Type-Options','nosniff')
+ res.setHeader('X-Frame-Options','SAMEORIGIN')
+ res.setHeader('Referrer-Policy','strict-origin-when-cross-origin')
+ res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()')
  const pathname=req.url?.split('?')[0]
  if(pathname==='/healthz'){
   res.writeHead(200,{'Cache-Control':'no-store','X-Spell-Service':'spell-assembly'}).end('ready')
@@ -36,16 +40,39 @@ const serve:import('node:http').RequestListener=(req,res)=>{
  if(path!=='/ember.glb'&&!png&&path!='/index.html'&&!/^\/assets\/[\w-]+\.(js|css)$/.test(path)){res.writeHead(404).end();return}
  readFile('dist'+path,(err,data)=>{
  if(err){res.writeHead(404).end();return}
- res.setHeader('Cache-Control',path.startsWith('/assets/')?'public,max-age=31536000,immutable':'no-cache')
+ res.setHeader('Cache-Control',path.startsWith('/assets/')?'public,max-age=31536000,immutable':path==='/index.html'?'no-cache':'public,max-age=86400')
  res.setHeader('Content-Type',path==='/ember.glb'?'model/gltf-binary':png?'image/png':path.endsWith('.css')?'text/css':path.endsWith('.js')?'text/javascript':'text/html; charset=utf-8')
  res.end(data)
  })
 }
 http.on('request',serve)
-const io=new Server(http)
+const io=new Server(http,{maxHttpBufferSize:65536})
 const rooms=new Map<string,World>()
 // Reservation credentials are private to the connection and never part of World.
+const host=process.env.SPELL_HOST||'127.0.0.1'
 const port=Number(process.env.SPELL_PORT||5173)
+const maxRooms=Math.max(1,Number(process.env.SPELL_MAX_ROOMS||100))
+const maxConnsPerIp=Math.max(2,Number(process.env.SPELL_MAX_CONNECTIONS_PER_IP||24))
+const trustProxy=['1','true'].includes((process.env.SPELL_TRUST_PROXY||'').toLowerCase())
+const ipConns=new Map<string,number>()
+function clientIp(s:any){
+ if(trustProxy){
+  const fwd=s.handshake?.headers?.['x-forwarded-for']
+  if(typeof fwd==='string'&&fwd.trim())return fwd.split(',')[0].trim()
+  const real=s.handshake?.headers?.['x-real-ip']
+  if(typeof real==='string'&&real.trim())return real.trim()
+ }
+ return String(s.handshake?.address||'unknown')
+}
+function limitIp(s:any,next:(err?:Error)=>void){
+ const ip=clientIp(s),n=ipConns.get(ip)||0
+ if(n>=maxConnsPerIp)return next(Error('连接数过多，请稍后重试'))
+ ipConns.set(ip,n+1)
+ s.once('disconnect',()=>{const cur=(ipConns.get(ip)||1)-1;if(cur<=0)ipConns.delete(ip);else ipConns.set(ip,cur)})
+ next()
+}
+io.use(limitIp)
+io.of('/hall').use(limitIp)
 const journal=process.argv[1]===fileURLToPath(import.meta.url)
  ?await openJournal(port).catch(e=>{
   const code=dbError(e)
@@ -136,6 +163,7 @@ io.on('connection',s=>{
    s.emit(s.handshake.auth.continueOnly?'missingSave':'closed');s.disconnect();return
   }
  }
+ if(!old&&rooms.size>=maxRooms){s.emit('saveError','服务器房间已满，请稍后再试');s.disconnect();return}
  const w=old||new World()
  const team=links.get(w)||new Map<string,Link>()
  links.set(w,team)
@@ -252,7 +280,7 @@ io.on('connection',s=>{
  })
  })
 })
-setInterval(()=>{for(const [room,w] of rooms){
+const tickTimer=setInterval(()=>{for(const [room,w] of rooms){
  const before=links.get(w)!.size
  expire(w,room)
  if(links.get(w)!.size!==before)save(room,w,true)
@@ -274,17 +302,38 @@ setInterval(()=>{for(const [room,w] of rooms){
  const people=Object.fromEntries(Object.entries(w.people).map(([key,p])=>[key,key===id?p:{...p,receipt:'',stopResult:'',orders:[],locker:[],worn:[],gems:[],socketed:[],iceTimers:{},bag:[],stock:[],gifts:[],lastRune:-1,taken:-1,prize:-1,blessing:-1}]))
  io.sockets.sockets.get(links.get(w)!.get(id)!.connection)?.volatile.emit('world',{...w,people,checkpoint:{saved:info.saved,error:info.error,waiting},drops:w.drops.filter(d=>d.owner===id)})
 }}},1000/30)
+let tlsServer:ReturnType<typeof createHttps>|undefined
 if(lobby&&process.env.SPELL_HTTPS_HOST){
  try{
-  const host=process.env.SPELL_HTTPS_HOST,securePort=Number(process.env.SPELL_HTTPS_PORT||5443)
-  const tls=createHttps({key:readFileSync(process.env.SPELL_HTTPS_KEY!),cert:readFileSync(process.env.SPELL_HTTPS_CERT!)},serve)
+  const httpsHost=process.env.SPELL_HTTPS_HOST,securePort=Number(process.env.SPELL_HTTPS_PORT||5443)
+  const tls=tlsServer=createHttps({key:readFileSync(process.env.SPELL_HTTPS_KEY!),cert:readFileSync(process.env.SPELL_HTTPS_CERT!)},serve)
   io.attach(tls)
   tls.on('error',e=>console.error('HTTPS 接入失败',dbError(e)))
-  tls.listen(securePort,host,()=>console.log('HTTPS 已启用',host,securePort))
+  tls.listen(securePort,httpsHost,()=>console.log('HTTPS 已启用',httpsHost,securePort))
  }catch(e){console.error('HTTPS 配置错误',dbError(e))}
 }
-if(process.send)process.once('disconnect',()=>process.exit(0))
-http.listen(port,'127.0.0.1',()=>{
- console.log('http://127.0.0.1:'+port)
+let closing=false
+async function shutdown(sig:string){
+ if(closing)return
+ closing=true
+ console.log('收到退出信号，正在保存活跃对局并关闭服务:',sig)
+ clearInterval(tickTimer)
+ const killer=setTimeout(()=>process.exit(1),8000)
+ killer.unref()
+ try{
+  await Promise.allSettled([...rooms].map(([room,w])=>save(room,w,true)))
+  lobby?.close()
+  await new Promise<void>(resolve=>io.close(()=>resolve()))
+  await new Promise<void>(resolve=>http.close(()=>resolve()))
+  if(tlsServer)await new Promise<void>(resolve=>tlsServer!.close(()=>resolve()))
+  if(journal instanceof MyJournal)await journal.close()
+ }catch(e){console.error('关闭服务异常',dbError(e))}
+ process.exit(0)
+}
+process.once('SIGINT',()=>void shutdown('SIGINT'))
+process.once('SIGTERM',()=>void shutdown('SIGTERM'))
+if(process.send)process.once('disconnect',()=>void shutdown('disconnect'))
+http.listen(port,host,()=>{
+ console.log('http://'+host+':'+port)
  process.send?.('ready')
 })
