@@ -5,6 +5,8 @@ saves/
 *.log
 
 dist/
+dist-worker/
+.wrangler/
 .npmcache/
 Transfer-*/
 *.zip

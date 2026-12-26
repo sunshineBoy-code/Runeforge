@@ -17,7 +17,19 @@ export function parsePrefs(raw:string){
 export function allowed(code:string){return /^(Key[A-Z]|Space)$/.test(code)}
 function load(){try{return parsePrefs(localStorage.getItem(options.storage)||'{}')}catch{return parsePrefs('{}')}}
 export const prefs=load()
-export function savePrefs(){try{localStorage.setItem(options.storage,JSON.stringify(prefs));return true}catch{return false}}
+let prefsListener:((raw:string)=>void)|undefined
+export function onPrefsSaved(fn:(raw:string)=>void){prefsListener=fn}
+export function serializePrefs(){return JSON.stringify(prefs)}
+export function applyPrefs(raw:string){
+ const next=parsePrefs(raw)
+ Object.assign(prefs,next,{bindings:{...next.bindings}})
+ try{localStorage.setItem(options.storage,JSON.stringify(prefs))}catch{}
+}
+export function savePrefs(){
+ const raw=JSON.stringify(prefs)
+ prefsListener?.(raw)
+ try{localStorage.setItem(options.storage,raw);return true}catch{return false}
+}
 export const displayKey=(key:string)=>prefs.bindings[key]?.replace('Key','').replace('Space','空格')||key
 export function action(code:string){return Object.keys(controls).find(k=>prefs.bindings[k]===code)??(allowed(code)?'':code)}
 export function budget(n:number){return Math.floor(n*options.particles[prefs.particles])}

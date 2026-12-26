@@ -8,7 +8,7 @@ button:focus-visible{outline:1px solid #e7c294;outline-offset:5px}
 #sprites{width:0;height:0;position:absolute}
 #menu,#game,#hud{position:fixed;inset:0}
 canvas{display:block;width:100%;height:100%;cursor:crosshair}
-#menu{background:linear-gradient(90deg,#06060877,#06060928 40%,transparent 65%),linear-gradient(0deg,#070508bd,transparent 19%),url(/cover.png) 56% 45%/cover no-repeat}
+#menu{background:linear-gradient(90deg,#06060877,#06060928 40%,transparent 65%),linear-gradient(0deg,#070508bd,transparent 19%),url(/cover.webp) 56% 45%/cover no-repeat}
 #menu:after{content:'';position:absolute;inset:0;box-shadow:inset 0 0 7vw #0009;pointer-events:none}
 #hero{position:absolute;left:25%;top:47%;transform:translate(-50%,-50%);width:44%;text-align:center;z-index:1;filter:drop-shadow(0 3px 7px #000d)}
 .crest{width:min(12vw,22vh);height:min(7.8vw,14.3vh);overflow:visible;filter:drop-shadow(0 0 9px #f1691a59)}
@@ -74,7 +74,7 @@ dd{text-align:right;color:#ffd99e;margin:0}
 .orb small{font: .84em "Microsoft YaHei";letter-spacing:.15em}
 #spells{position:relative;background:linear-gradient(#171212ee,#080708);padding:.52em 2.2em;margin:0 -1.1em;border-block:3px double var(--edge);box-shadow:0 0 0 2px #170f0c}
 #slots{display:flex;gap:.35em;pointer-events:auto}
-#slots button{width:3.9em;aspect-ratio:1;position:relative;border:2px ridge #987a5a;box-shadow:inset 0 0 7px black;background-image:url(/skillsatlas.png);background-size:300% 200%;filter:saturate(.85) brightness(.84)}
+#slots button{width:3.9em;aspect-ratio:1;position:relative;border:2px ridge #987a5a;box-shadow:inset 0 0 7px black;background-image:url(/skillsatlas.webp);background-size:300% 200%;filter:saturate(.85) brightness(.84)}
 #slots button:hover,#slots button.selected{filter:none;border:2px solid #ffd389;box-shadow:0 0 .65em #f99529c9,inset 0 0 .35em #ffb646}
 #slots b{position:absolute;left:0;top:0;background:#090604bf;font: bold .86em Georgia;color:#ffebc0;padding:0 .24em .12em}
 #active,#evade{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;background:linear-gradient(90deg,transparent,#0e0a08ed 22% 78%,transparent);padding:.1em 3em;color:#ffe4b6}

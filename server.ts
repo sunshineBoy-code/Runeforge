@@ -36,12 +36,12 @@ const serve:import('node:http').RequestListener=(req,res)=>{
   return
  }
  const path=pathname==='/'?'/index.html':pathname||''
- const png=['/cover.png','/arena.png','/actors.png','/skillsatlas.png','/stride.png'].includes(path)
- if(path!=='/ember.glb'&&!png&&path!='/index.html'&&!/^\/assets\/[\w-]+\.(js|css)$/.test(path)){res.writeHead(404).end();return}
+ const webp=['/cover.webp','/arena.webp','/actors.webp','/skillsatlas.webp','/stride.webp'].includes(path)
+ if(path!=='/ember.glb'&&!webp&&path!='/index.html'&&!/^\/assets\/[\w-]+\.(js|css)$/.test(path)){res.writeHead(404).end();return}
  readFile('dist'+path,(err,data)=>{
  if(err){res.writeHead(404).end();return}
  res.setHeader('Cache-Control',path.startsWith('/assets/')?'public,max-age=31536000,immutable':path==='/index.html'?'no-cache':'public,max-age=86400')
- res.setHeader('Content-Type',path==='/ember.glb'?'model/gltf-binary':png?'image/png':path.endsWith('.css')?'text/css':path.endsWith('.js')?'text/javascript':'text/html; charset=utf-8')
+ res.setHeader('Content-Type',path==='/ember.glb'?'model/gltf-binary':webp?'image/webp':path.endsWith('.css')?'text/css':path.endsWith('.js')?'text/javascript':'text/html; charset=utf-8')
  res.end(data)
  })
 }
@@ -136,10 +136,11 @@ io.on('connection',s=>{
  const room=String(s.handshake.auth.room||s.id).slice(0,32)
  perRoom(room,async()=>{
  if(!s.connected)return
- const account=room.startsWith('@')?await lobby?.seat(s.handshake.auth.token,room):null
- if(room.startsWith('@')&&!account){s.emit('saveError','请登录账号并从队伍大厅进入');s.disconnect();return}
+ if(!room.startsWith('@')){s.emit('saveError','请先登录账号再开始游戏');s.disconnect();return}
+ const account=await lobby?.seat(s.handshake.auth.token,room)
+ if(!account){s.emit('saveError','登录状态已失效或对局不存在，请重新登录');s.disconnect();return}
  if(!s.connected)return
- if(account)Object.assign(s.handshake.auth,{role:account.job,campaign:account.mode==='campaign',chapter:account.mode!=='endless',seed:account.seed,branch:0})
+ Object.assign(s.handshake.auth,{role:account.job,campaign:account.mode==='campaign',chapter:account.mode!=='endless',seed:account.seed,branch:Number(account.branch||0)})
  const ticket=account?.ticket||s.handshake.auth.ticket
  let old=rooms.get(room),restored=false,backup=false
  if(!old){
@@ -188,7 +189,7 @@ io.on('connection',s=>{
  w.people[id].envNext=w.ticks+env.minWarning
  w.people[id].slot=seat;w.people[id].x+= [0,52,-52,104][seat]
  }
- const link={ticket:saved?.[1].ticket||account?.ticket||randomUUID(),connection:s.id,until:0}
+ const link:Link={ticket:saved?.[1].ticket||account?.ticket||randomUUID(),connection:s.id,until:0}
  team.set(id,link)
  const info=state(w)
  info.expected.delete(id)
@@ -271,7 +272,7 @@ io.on('connection',s=>{
   cancel(p);stopAid(w,id);p.ping=undefined
   if(reason==='client namespace disconnect'||reason==='server namespace disconnect'){finish(room,w,id,'left');team.delete(id)}
   else{
-   parked(w)[id]=p;link.connection='';link.until=Date.now()+squad.reserveSeconds*1000
+   parked(w)[id]=p;link.connection='';link.paused=team.size===1;link.until=Date.now()+squad.reserveSeconds*1000
   }
   delete w.people[id]
   if(w.route)delete w.route.votes[id]

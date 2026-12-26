@@ -232,7 +232,7 @@ export class Renderer{
  last=0
  ghosts=new Map<string,Point>()
  constructor(){
-  this.floor.src='/arena.png';this.atlas.src='/actors.png';this.run.src='/stride.png'
+  this.floor.src='/arena.webp';this.atlas.src='/actors.webp';this.run.src='/stride.webp'
   this.ready=Promise.all([this.floor.decode(),this.atlas.decode(),this.run.decode()]).then(()=>{})
  }
  reset(){this.last=0;this.veil.reset();this.lastFreeze=-1e3;this.ghosts.clear();this.cam={x:900,y:650*Y}}

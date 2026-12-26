@@ -6,6 +6,21 @@ import type {Hero} from './world.ts'
 const panel=document.querySelector<HTMLDialogElement>('#workbench')!
 const el=(id:string)=>document.getElementById(id)!
 const drafts=new Map<Role,number[]>()
+let kitListener:((raw:string)=>void)|undefined
+export function onKitsSaved(fn:(raw:string)=>void){kitListener=fn}
+export function exportKits(){return JSON.stringify(Object.fromEntries(drafts))}
+export function importKits(raw:string){
+ try{
+  const parsed=JSON.parse(raw)
+  if(!parsed||typeof parsed!=='object')return
+  drafts.clear()
+  for(const [k,v] of Object.entries(parsed)){
+   if(k in starters&&Array.isArray(v)&&v.length===4&&v.every(n=>Number.isInteger(n)&&n>=0&&n<4)){
+    drafts.set(k as Role,v.slice())
+   }
+  }
+ }catch{}
+}
 export function saved(role:Role){return drafts.get(role)?.slice()||starters[role].slice()}
 export function clearDrafts(){drafts.clear()}
 export function showSpell(p:Hero){
@@ -66,7 +81,7 @@ export function assemble(role:Role,p:Hero|undefined,story:boolean,apply:(kit:num
   apply(kit,ok=>{
    confirm.disabled=false
    if(!ok){el('rules').textContent='当前无法换装，请稍后重试。';return}
-   if(!story&&!p)drafts.set(role,kit)
+   if(!story&&!p){drafts.set(role,kit);kitListener?.(exportKits())}
    panel.close()
   })
  }

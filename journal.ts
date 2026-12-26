@@ -1,5 +1,4 @@
-import {serialize,deserialize} from 'node:v8'
-import {createHash} from 'node:crypto'
+import {graphSerialize,graphDeserialize,sha256Hex} from './graph-codec.ts'
 import {checkpoint as cfg,squad,expedition} from './balance.ts'
 import {World} from './world.ts'
 import {combined,parked} from './party.ts'
@@ -9,7 +8,7 @@ import {jobs} from './roles.ts'
 
 export type Link={ticket:string,connection:string,until:number,paused?:boolean}
 export type Team=Map<string,Link>
-const hash=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex')
+const hash=(b:Uint8Array)=>sha256Hex(b instanceof Uint8Array?b:new Uint8Array(b))
 export const lifetime=cfg.retentionHours*3600000
 export type Row={version:number,saved:number,body:Uint8Array,mirror:Uint8Array,digest:string}
 export function complete(w:World){
@@ -23,11 +22,12 @@ function pack(room:string,w:World,team:Team,saved:number){
  // A coordinated pause extends only the seats that explicitly saved.
  const suspended=Object.keys(w.people).length===0
  const seats=Array.from(team,([id,l])=>({id,ticket:l.ticket,until:l.connection||suspended&&l.paused?0:l.until}))
- return serialize({room,version:cfg.schema,saved,world,seats,history:histories(Object.values(people),w.mobs)})
+ return graphSerialize({room,version:cfg.schema,saved,world,seats,history:histories(Object.values(people),w.mobs)})
 }
 function unpack(room:string,row:Row,data:Uint8Array,now:number){
- if(hash(data)!==row.digest)throw Error('校验失败')
- const snap=deserialize(data)
+ const bytes=data instanceof Uint8Array?data:new Uint8Array(data)
+ if(hash(bytes)!==row.digest)throw Error('校验失败')
+ const snap=graphDeserialize(bytes)
  if(snap.room!==room||snap.version!==cfg.schema||row.saved!==snap.saved)throw Error('存档标识不符')
  const w=Object.assign(new World(),snap.world) as World
  const team:Team=new Map(),slots=new Set<number>()
@@ -51,7 +51,9 @@ function unpack(room:string,row:Row,data:Uint8Array,now:number){
 export function snapshot(room:string,w:World,team:Team,now:number):Row|undefined{
  if(!team.size||complete(w))return
  const body=pack(room,w,team,now)
- return {body,mirror:Buffer.from(body),version:cfg.schema,digest:hash(body),saved:now}
+ const mirror=new Uint8Array(body.byteLength)
+ mirror.set(body)
+ return {body,mirror,version:cfg.schema,digest:hash(body),saved:now}
 }
 export function decode(room:string,row:Row,now:number){
  if(row.version!==cfg.schema)throw Error('存档版本不兼容，保留原记录')
