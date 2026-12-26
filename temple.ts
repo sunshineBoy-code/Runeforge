@@ -22,7 +22,7 @@ export class Temple{
   key.shadow.camera.updateProjectionMatrix();key.shadow.normalBias=.032;key.shadow.bias=-.00025
   scene.add(key)
   const fill=new T.DirectionalLight(0xffb585,.7);fill.position.set(2,3,-7);scene.add(fill)
-  this.ready=new T.TextureLoader().loadAsync('/arena.png').then(texture=>{
+  this.ready=new T.TextureLoader().loadAsync('/arena.webp').then(texture=>{
    texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4
    const floor=new T.Mesh(new T.PlaneGeometry(48,34.5),new T.MeshStandardMaterial({
     map:texture,bumpMap:texture,bumpScale:.075,roughness:.77,color:0xcacbd4

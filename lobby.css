@@ -33,3 +33,20 @@
 @media(max-width:345px){#hall nav{grid-template-columns:repeat(3,minmax(0,1fr))}}
 #hall .hrow{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #ab815144;overflow-wrap:anywhere}
 #hall #hmsg{color:#ffb789}#hall #hmsg:empty{display:none}
+#authGate{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,#2b1912e6,#070505f5 70%);backdrop-filter:blur(8px);padding:16px}
+#authGate .gateCard{width:min(440px,94vw);background:radial-gradient(ellipse at top,#32221b,#0f0c0b 75%);border:1px solid #c39d6c;box-shadow:inset 0 0 0 4px #0b0908,inset 0 0 0 5px #9f795277,0 14px 60px #000d;padding:28px 28px 24px;text-align:center;color:#f2d9b2}
+#authGate .gateCard .crest{width:116px;height:74px;margin:0 auto 4px;display:block}
+#authGate h2{font:bold 30px var(--serif);margin:4px 0 4px;letter-spacing:.1em;color:#ffe4b2}
+#authGate .gateSub{font:13px/1.6 "Microsoft YaHei",sans-serif;color:#cbb494;margin:0 0 18px}
+#authGate .gateTabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+#authGate .gateTabs button{padding:9px 10px;background:#1c1410;border:1px solid #7d5b3b;color:#d6bc93;font:600 15px var(--serif);letter-spacing:1px}
+#authGate .gateTabs button[aria-pressed="true"]{background:#61391f;color:#ffdf9c;border-color:#dfa55e}
+#authGate form{display:flex;flex-direction:column;gap:10px;text-align:left}
+#authGate input{width:100%;padding:11px 13px;background:#100e0d;border:1px solid #906741;color:#ffe6ba;font:15px "Microsoft YaHei",sans-serif;box-sizing:border-box}
+#authGate input:focus{outline:1px solid #e7c294;border-color:#e7c294}
+#authGate .gateSubmit{margin-top:6px;padding:12px 18px;background:linear-gradient(90deg,#57140c,#9b2616 50%,#57140c);border:1px solid #dfa55e;color:#ffebc8;font:bold 16px var(--serif);letter-spacing:.18em}
+#authGate .gateSubmit:hover{filter:brightness(1.18)}
+#authGate .gateSubmit:disabled{opacity:.6;cursor:wait}
+#authGate #gateMsg{min-height:1.4em;margin:6px 0 0;font:13px/1.5 "Microsoft YaHei",sans-serif;color:#ff9f7f;text-align:center}
+#userBadge{position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:6;font:12px/1.4 "Microsoft YaHei",sans-serif;color:#d6bc93;background:#120d0acc;border:1px solid #8a664277;padding:4px 12px;letter-spacing:.5px;white-space:nowrap}
+#userBadge:empty{display:none}

@@ -1,0 +1,43 @@
+{
+ "$schema": "node_modules/wrangler/config-schema.json",
+ "name": "runeforge",
+ "main": "cf/worker.ts",
+ "compatibility_date": "2026-04-07",
+ "workers_dev": true,
+ "observability": {
+  "enabled": true,
+  "traces": {
+   "enabled": true
+  }
+ },
+ "assets": {
+  "directory": "./dist",
+  "binding": "ASSETS",
+  "run_worker_first": ["/ws/*", "/healthz"]
+ },
+ "d1_databases": [
+  {
+   "binding": "DB",
+   "database_name": "runeforge-db",
+   "database_id": "56dc6a9e-b460-4794-b73d-6ef99603681f"
+  }
+ ],
+ "durable_objects": {
+  "bindings": [
+   {
+    "name": "ROOM_DO",
+    "class_name": "RoomDO"
+   },
+   {
+    "name": "HALL_DO",
+    "class_name": "HallDO"
+   }
+  ]
+ },
+ "migrations": [
+  {
+   "tag": "v1",
+   "new_sqlite_classes": ["RoomDO", "HallDO"]
+  }
+ ]
+}

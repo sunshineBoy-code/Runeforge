@@ -5,7 +5,7 @@ import {randomBytes,randomUUID,scrypt,timingSafeEqual,createHash} from 'node:cry
 import {promisify} from 'node:util'
 import type {Pool} from 'mysql2/promise'
 import type {Server} from 'socket.io'
-import {roles} from './roles.ts'
+import {jobs,roles,type Role} from './roles.ts'
 import {expedition} from './balance.ts'
 import {lifetime} from './journal.ts'
 const derive=promisify(scrypt)
@@ -34,7 +34,9 @@ export async function hall(io:Server,pool:Pool,port:number){
  'rooms(code CHAR(32) PRIMARY KEY,port INT,host INT,started INT DEFAULT 0,created BIGINT,seed VARCHAR(32))',
  'members(uid INT PRIMARY KEY,cid INT UNIQUE,code CHAR(32),ready INT DEFAULT 0,ticket CHAR(36),entered INT DEFAULT 0,KEY(code))',
  'history(uid INT,code CHAR(32),hero VARCHAR(24),result VARCHAR(12),kills INT,seconds INT,ended BIGINT,PRIMARY KEY(uid,code))',
- 'friends(sender INT,recipient INT,accepted INT DEFAULT 0,PRIMARY KEY(sender,recipient))'
+ 'friends(sender INT,recipient INT,accepted INT DEFAULT 0,PRIMARY KEY(sender,recipient))',
+ 'profiles(uid INT PRIMARY KEY,last_role VARCHAR(16),last_mode VARCHAR(12),last_branch INT DEFAULT 0,prefs MEDIUMTEXT,kits TEXT,updated BIGINT)',
+ 'room_meta(code CHAR(32) PRIMARY KEY,branch INT DEFAULT 0,solo INT DEFAULT 0,job VARCHAR(16))'
  ])await query('CREATE TABLE IF NOT EXISTS spell_'+schema+' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')
  const user=async(token:string)=>typeof token==='string'&&(await query('SELECT id,nick FROM spell_sessions JOIN spell_users ON uid=id WHERE token=? AND expires>?',hash(token),Date.now()))[0]
 const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
@@ -44,14 +46,14 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
       MAX(kills) kills,MAX(detail->>'$.damage'+0) damage,MAX(detail->>'$.healed'+0) healed,MAX(detail->>'$.rescues'+0) rescues`+base+' WHERE valid=1 AND uid=?',id)
   return best
  }
- const member=async(uid:number)=>(await query('SELECT m.*,r.host,r.started,r.seed,l.title,md.mode,c.job,c.name FROM spell_members m JOIN spell_rooms r USING(code) LEFT JOIN spell_locks l USING(code) LEFT JOIN spell_modes md USING(code) JOIN spell_characters c ON cid=c.id WHERE m.uid=? AND r.port=?',uid,port))[0]
+ const member=async(uid:number)=>(await query('SELECT m.*,r.host,r.started,r.seed,l.title,md.mode,COALESCE(rm.job,c.job) job,c.name,COALESCE(rm.branch,0) branch,COALESCE(rm.solo,0) solo FROM spell_members m JOIN spell_rooms r USING(code) LEFT JOIN spell_locks l USING(code) LEFT JOIN spell_modes md USING(code) LEFT JOIN spell_room_meta rm USING(code) JOIN spell_characters c ON cid=c.id WHERE m.uid=? AND r.port=?',uid,port))[0]
  let tail=Promise.resolve()
  function serial<T>(fn:()=>Promise<T>){const next=tail.then(fn);tail=next.then(()=>{},()=>{});return next}
  async function leave(m:any){
   if(!m)return
   await query('DELETE FROM spell_members WHERE uid=? AND code=?',m.uid,m.code)
   const [other]=await query('SELECT uid FROM spell_members WHERE code=? ORDER BY uid LIMIT 1',m.code)
-  if(!other){await query('DELETE FROM spell_rooms WHERE code=?',m.code);await query('DELETE FROM spell_locks WHERE code=?',m.code);await query('DELETE FROM spell_modes WHERE code=?',m.code);logs.delete(m.code)}
+  if(!other){await query('DELETE FROM spell_rooms WHERE code=?',m.code);await query('DELETE FROM spell_locks WHERE code=?',m.code);await query('DELETE FROM spell_modes WHERE code=?',m.code);await query('DELETE FROM spell_room_meta WHERE code=?',m.code);logs.delete(m.code)}
   else if(m.host===m.uid)await query('UPDATE spell_rooms SET host=? WHERE code=?',other.uid,m.code)
  }
  await query('DELETE FROM spell_sessions WHERE expires<=?',Date.now())
@@ -133,15 +135,16 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
    }
    if(op==='state'){
     s.join('friend'+id)
-    const [m,chars,rooms,history,statsRows,friends]=await Promise.all([
+    const [m,chars,rooms,history,statsRows,friends,profileRows]=await Promise.all([
      member(id),
      query('SELECT id,name,job FROM spell_characters WHERE uid=?',id),
      query('SELECT code,nick,MAX(md.mode) mode,MAX(title) title,MAX(spell_locks.digest IS NOT NULL) locked,COUNT(*) AS size FROM spell_rooms LEFT JOIN spell_locks USING(code) LEFT JOIN spell_modes md USING(code) JOIN spell_members USING(code) JOIN spell_users ON host=id WHERE port=? AND started=0 GROUP BY code,nick',port),
      query('SELECT hero,result,kills,seconds,ended FROM spell_history WHERE uid=? ORDER BY ended DESC LIMIT '+policy.history,id),
      query("SELECT SUM(seconds) AS duration,SUM(kills) AS kills,SUM(result='won') AS wins FROM spell_history WHERE uid=?",id),
-     query('SELECT id,nick,login,accepted,sender FROM spell_friends JOIN spell_users ON id=IF(sender=?,recipient,sender) WHERE sender=? OR recipient=?',id,id,id)
+     query('SELECT id,nick,login,accepted,sender FROM spell_friends JOIN spell_users ON id=IF(sender=?,recipient,sender) WHERE sender=? OR recipient=?',id,id,id),
+     query('SELECT last_role,last_mode,last_branch,prefs,kits,updated FROM spell_profiles WHERE uid=?',id)
     ])
-    const [stats]=statsRows
+    const [stats]=statsRows,profile=profileRows[0]||null
     const team=m?await query('SELECT m.uid,name,job,ready FROM spell_members m JOIN spell_characters ON cid=id WHERE code=?',m.code):[]
     if(m)delete m.ticket
     const onlineUids=new Set<number>()
@@ -158,7 +161,17 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
     }
     const inv=invites.get(id)
     if(inv&&inv.until<=Date.now()){post(inv.code,'系统 · 邀请已过期');invites.delete(id)}
-    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends})
+    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends,profile})
+   }
+   if(op==='saveProfile'){
+    const [cur]=await query('SELECT last_role,last_mode,last_branch,prefs,kits FROM spell_profiles WHERE uid=?',id)
+    const lastRole=typeof a.last_role==='string'&&roles.includes(a.last_role as Role)?a.last_role:(cur?.last_role||'mage')
+    const lastMode=a.last_mode==='endless'||a.last_mode==='campaign'||a.last_mode==='story'?a.last_mode:(cur?.last_mode||'story')
+    const lastBranch=a.last_branch===1||a.last_branch===0?a.last_branch:Number(cur?.last_branch||0)
+    const prefs=typeof a.prefs==='string'&&a.prefs.length<=8192?a.prefs:(cur?.prefs??null)
+    const kits=typeof a.kits==='string'&&a.kits.length<=4096?a.kits:(cur?.kits??null)
+    await query('REPLACE INTO spell_profiles(uid,last_role,last_mode,last_branch,prefs,kits,updated) VALUES(?,?,?,?,?,?,?)',id,lastRole,lastMode,lastBranch,prefs,kits,Date.now())
+    return reply({ok:true})
    }
    await serial(async()=>{
     const m=await member(id)
@@ -196,6 +209,38 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
      check(!(await query("SELECT uid FROM spell_members WHERE uid=? AND cid=?",id,Number(a.cid))).length,'请先离开房间')
      await query('DELETE FROM spell_characters WHERE uid=? AND id=?',id,Number(a.cid))
     }
+    if(op==='solo'){
+     check(!m,'你还有未结束的对局或队伍，请先继续或退出')
+     check(allow(hostRates,id,10,60000),'开局过于频繁，请稍后再试')
+     const job:Role=roles.includes(a.job)?a.job:'mage'
+     const mode=a.mode==='endless'?'endless':a.mode==='campaign'?'campaign':'story'
+     const branch=a.branch===1?1:0
+     const seedVal=String(a.seed||'').slice(0,32)
+     const chars=await query('SELECT id,name,job FROM spell_characters WHERE uid=? ORDER BY id ASC',id)
+     let cid=chars.find((c:any)=>c.job===job)?.id
+     if(!cid&&chars.length<policy.characters){
+      const baseName=(u.nick+'·'+jobs[job].name).slice(0,24)
+      let name=baseName,suffix=2
+      while(chars.some((c:any)=>c.name===name))name=(baseName.slice(0,22)+suffix++).slice(0,24)
+      const res=await query('INSERT INTO spell_characters(uid,name,job) VALUES(?,?,?)',id,name,job)
+      cid=res.insertId
+     }else if(!cid&&chars.length>0)cid=chars[0].id
+     check(cid,'角色初始化失败')
+     const code='@'+randomUUID().replaceAll('-','').slice(0,31)
+     const salt=randomBytes(16).toString('hex')
+     await query('INSERT INTO spell_modes VALUES(?,?)',code,mode)
+     await query('INSERT INTO spell_locks VALUES(?,?,?,?)',code,(u.nick+' 的单人远征').slice(0,cfg.name),salt,null)
+     await query('INSERT INTO spell_rooms(code,port,host,started,created,seed) VALUES(?,?,?,1,?,?)',code,port,id,Date.now(),seedVal)
+     await query('INSERT INTO spell_room_meta(code,branch,solo,job) VALUES(?,?,1,?)',code,branch,job)
+     await query('INSERT INTO spell_members(uid,cid,code,ready,ticket,entered) VALUES(?,?,?,1,?,0)',id,cid,code,randomUUID())
+     await query('INSERT INTO spell_profiles(uid,last_role,last_mode,last_branch,updated) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE last_role=VALUES(last_role),last_mode=VALUES(last_mode),last_branch=VALUES(last_branch),updated=VALUES(updated)',id,job,mode,branch,Date.now())
+     return reply({ok:true,code,job,mode,branch})
+    }
+    if(op==='abandon'){
+     check(m&&m.started,'当前没有进行中的对局')
+     await leave(m)
+     return reply({ok:true})
+    }
     if(op==='host'||op==='join'){
      check(!m,'请先离开当前房间')
      check((await query('SELECT id FROM spell_characters WHERE uid=? AND id=?',id,Number(a.cid))).length,'请选择角色')
@@ -208,6 +253,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
       await query('INSERT INTO spell_modes VALUES(?,?)',code,a.mode==='endless'?'endless':a.mode==='campaign'?'campaign':'story')
       await query('INSERT INTO spell_locks VALUES(?,?,?,?)',code,title,salt,pass?await derive(pass,salt,64):null)
       await query('INSERT INTO spell_rooms(code,port,host,created,seed) VALUES(?,?,?,?,?)',code,port,id,Date.now(),String(a.seed||'').slice(0,32))
+      await query('INSERT INTO spell_room_meta(code,branch,solo,job) VALUES(?,?,0,NULL)',code,a.branch===1?1:0)
      }else{
       check(/^@[a-f0-9]{31}$/.test(code))
       if(a.invited){const inv=invites.get(id);check(inv&&inv.code===code&&inv.until>Date.now(),'邀请已失效')}

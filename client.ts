@@ -1,4 +1,4 @@
-import {entry,remember,discard,list,shelf,type Entry} from './resume.ts'
+import {entry,remember,discard,shelf,type Entry} from './resume.ts'
 import {partyHud} from './party-ui.ts'
 import {feel,Meter,Hits} from './feel.ts'
 import {atlas,chart} from './atlas.ts'
@@ -6,30 +6,34 @@ import {cleanSeed} from './route.ts'
 import {expedition} from './balance.ts'
 import {armory,renderGear,openGear} from './armory.ts'
 import {qTime,evadeTime} from './gear.ts'
-import {clearDrafts,updateMarket,runeLabel,bench,assemble,saved,showSpell} from './workbench.ts'
+import {clearDrafts,updateMarket,runeLabel,bench,assemble,saved,showSpell,importKits,onKitsSaved} from './workbench.ts'
 import {recipe} from './forge.ts'
 import {pathOf,paths,has} from './paths.ts'
 import {hud as showHud,Rewards} from './journey.ts'
 import {jobs,roles,tips,type Role} from './roles.ts'
 import {clearPosts,relative,toward} from './layout.ts'
-import {Dungeon} from './scene3.ts'
-import {io} from 'socket.io-client'
+import type {Dungeon} from './scene3.ts'
+import {io} from './ws-client.ts'
 import {type World,type Point,project,player} from './world.ts'
-import {Renderer} from './render.ts'
+import type {Renderer} from './render.ts'
 import {settings} from './settings.ts'
-import {action,prefs,savePrefs,displayKey} from './preferences.ts'
+import {action,prefs,savePrefs,displayKey,applyPrefs,onPrefsSaved} from './preferences.ts'
 import {theme,ambience,chime,mute,unlock} from './sound.ts'
 const $=(s:string)=>document.querySelector<HTMLElement>(s)!
 const seed=$('#seed') as HTMLInputElement
 seed.maxLength=expedition.seedChars
 seed.value=cleanSeed(new URLSearchParams(location.search).get('seed'))
 import {report,hideReport} from './book.ts'
-import {mountHall,sessionToken} from './lobby.ts'
-let room=location.hash.slice(1,33)||crypto.randomUUID().slice(0,8)
+import {mountHall,sessionToken,type HallApi} from './lobby.ts'
+let room=''
+let hall!:HallApi
+let activeRun:any=null
+let profileLoaded=false
+let syncingProfile=false
 const rewards=new Rewards()
 let campaign=new URLSearchParams(location.search).get('play')==='campaign'
 let chapter=new URLSearchParams(location.search).get('play')!=='endless',branch=0
-const reconnect={reconnectionAttempts:6,reconnectionDelay:1000,reconnectionDelayMax:5000,randomizationFactor:0,timeout:5000}
+const reconnect={reconnectionAttempts:10,reconnectionDelay:1000,reconnectionDelayMax:5000,randomizationFactor:0.3,timeout:10000}
 const socket=io({auth:{room},autoConnect:false,...reconnect})
 let memberId='',ticket=''
 const storageKey='spell-seat:'+location.pathname+location.search+location.hash
@@ -98,17 +102,24 @@ const viewport=document.createElement('canvas'), overlay=document.createElement(
 const context=overlay.getContext('2d')!
 const flat=new URLSearchParams(location.search).get('mode')==='2d'
 let view:Renderer|Dungeon
+let spatial=false
+const isDungeon=(v:Renderer|Dungeon):v is Dungeon=>spatial
 try{
- if(flat||!viewport.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'}))view=new Renderer()
- else {container.append(viewport);view=new Dungeon(viewport)}
+ if(flat||!viewport.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'})){
+  const {Renderer}=await import('./render.ts')
+  view=new Renderer()
+ }else{
+  const {Dungeon}=await import('./scene3.ts')
+  container.append(viewport);view=new Dungeon(viewport);spatial=true
+ }
 }catch{
  viewport.remove()
- view=new Renderer()
+ const {Renderer}=await import('./render.ts')
+ view=new Renderer();spatial=false
 }
 container.append(overlay)
 function resize(){overlay.width=innerWidth;overlay.height=innerHeight}
 resize();window.addEventListener('resize',resize)
-const spatial=view instanceof Dungeon
 const quality=$('#quality') as HTMLSelectElement, meter=$('#showFps') as HTMLInputElement
 const feedback=$('#feedback') as HTMLInputElement
 let hits=new Hits(),monitor=new Meter()
@@ -116,7 +127,7 @@ $('#qualityRow').hidden=!spatial
 function resolution(){
  const tier=quality.value==='auto'?monitor.tier:quality.value==='full'?0:quality.value==='mid'?1:feel.scales.length-1
  const scale=spatial?feel.scales[tier]:1
- if(view instanceof Dungeon&&view.gl.getPixelRatio()!==scale)view.gl.setPixelRatio(scale)
+ if(isDungeon(view)&&view.gl.getPixelRatio()!==scale)view.gl.setPixelRatio(scale)
  $('#fps').hidden=!meter.checked
  if(meter.checked)$('#fps').textContent=(monitor.fps||'—')+' FPS · '+Math.round(scale*100)+'%'
 }
@@ -152,14 +163,14 @@ function showPoses(enemy:boolean){
 }
 $('#switchActor').onclick=()=>showPoses(!beast)
 preview.onclick=async()=>{
- if(!(view instanceof Dungeon))return
+ if(!isDungeon(view))return
  try{await view.ready}catch{toast('模型载入失败，请刷新页面或切换二维视图');return}
  if(w&&socket.connected)return
  view.demo(true,role);menu.hidden=true;gallery.hidden=false;showPoses(false)
  overlay.getContext('2d')!.clearRect(0,0,innerWidth,innerHeight)
 }
 function leave(){
- if(view instanceof Dungeon)view.demo(false)
+ if(isDungeon(view))view.demo(false)
  startDrag=undefined;menu.hidden=false;gallery.hidden=true
 }
 $('#return').onclick=leave
@@ -167,14 +178,14 @@ gallery.onpointerdown=e=>{
  if(!(e.target instanceof HTMLButtonElement)){startDrag=e.clientX;gallery.setPointerCapture(e.pointerId)}
 }
 gallery.onpointermove=e=>{
- if(startDrag!==undefined&&view instanceof Dungeon){view.previewYaw+=(e.clientX-startDrag)*.012;startDrag=e.clientX}
+ if(startDrag!==undefined&&isDungeon(view)){view.previewYaw+=(e.clientX-startDrag)*.012;startDrag=e.clientX}
 }
 gallery.onpointercancel=gallery.onpointerup=()=>startDrag=undefined
 gallery.onwheel=e=>{
- if(view instanceof Dungeon)view.previewZoom=Math.max(3.4,Math.min(7,view.previewZoom+Math.sign(e.deltaY)*.32))
+ if(isDungeon(view))view.previewZoom=Math.max(3.4,Math.min(7,view.previewZoom+Math.sign(e.deltaY)*.32))
 }
 function animateDemo(time:number,dt:number){
- if(!(view instanceof Dungeon))return
+ if(!isDungeon(view))return
  const h=player(role),s=(time-since)*.001
  if(beast){
   const cycle=s%1.6
@@ -198,7 +209,7 @@ $('#mode').textContent=spatial?'3D 视图　⇄　切换至 2D':'2D 视图　⇄
 $('#mode').onclick=()=>{location.search='?mode='+(spatial?'2d':'3d')+'&play='+(campaign?'campaign':chapter?'story':'endless')+'&seed='+encodeURIComponent(seed.value)}
 if(!spatial&&!flat)toast('未能启用 WebGL 2，已使用二维视图')
 container.addEventListener('wheel',e=>{
- if(view instanceof Dungeon&&!dialog.open&&menu.hidden){e.preventDefault();view.wheel(e.deltaY)}
+ if(isDungeon(view)&&!dialog.open&&menu.hidden){e.preventDefault();view.wheel(e.deltaY)}
 },{passive:false})
 function toast(msg:string){
  $('#notice').textContent=msg;$('#notice').hidden=false;clearTimeout(notice)
@@ -209,13 +220,18 @@ for(let j=0;j<45;j++){
  spark.style.cssText='top:'+Math.random()*125+'%;left:'+Math.random()*100+'%;animation-duration:'+(4+Math.random()*7)+'s;animation-delay:-'+Math.random()*12+'s'
  $('#sparks').append(spark)
 }
-let guestParty=false
 async function copy(){
+ if(!hall?.isLoggedIn()){hall?.openAuth('请先登录账号');return}
  if(socket.connected){toast('已开战，仅原队员可重返');return}
- guestParty=true
- const link=location.origin+location.pathname+'?play='+(campaign?'campaign':chapter?'story':'endless')+'&seed='+encodeURIComponent(w?.route?.seed||seed.value)+'#'+room
- try{await navigator.clipboard.writeText(link);toast('本机房间链接已复制 · 在另一标签页打开即可加入')}
- catch{prompt('复制本机房间链接',link)}
+ const waitingCode=hall.waitingRoomCode()
+ if(!waitingCode){
+  hall.openHall('队伍')
+  toast('请先在远征大厅创建队伍，再复制联机邀请链接')
+  return
+ }
+ const link=location.origin+location.pathname+'?join='+encodeURIComponent(waitingCode)
+ try{await navigator.clipboard.writeText(link);toast('联机邀请链接已复制 · 好友登录后打开即可加入')}
+ catch{prompt('复制联机邀请链接',link)}
 }
 $('#copy').onclick=$('#invite').onclick=copy
 $('#help').onclick=$('#guide').onclick=()=>{resetInput();dialog.showModal()}
@@ -252,14 +268,16 @@ function selectPath(){
   btn.innerHTML='<strong>'+line.name+'</strong><small>'+line.focus+'</small>'
   btn.title=line.rule
   btn.setAttribute('aria-pressed',String(i===branch))
-  btn.onclick=()=>{branch=i;selectPath();chime()}
+  btn.onclick=()=>{branch=i;selectPath();chime();if(!syncingProfile)hall?.saveProfile({last_branch:branch})}
   $('#branches').append(btn)
  }
  const line=paths[pathOf(role,branch)]
  $('#hint').textContent=line.tip
  $('#pathGuide').textContent=chapter?line.name+'　·　'+line.rule+
   (role==='control'||role==='healer'?' 单人第一章直击伤害提高 20%。':''):'无尽试炼不启用流派和房间奖励。'
- if(!dead)$('#go span').textContent=ticket&&!socket.connected?'重返小队':campaign?'开启双章远征':chapter?'进入第一章':'开始试炼'
+ if(!dead){
+  $('#go span').textContent=activeRun?.started?'继续当前对局':activeRun&&!activeRun.started?'返回组队大厅':ticket&&!socket.connected?'重返小队':campaign?'开启双章远征':chapter?'进入第一章':'开始试炼'
+ }
 }
 function changeMode(flag:boolean,both=false){
  if(flag===chapter&&both===campaign)return
@@ -267,6 +285,7 @@ function changeMode(flag:boolean,both=false){
  if(socket.active)socket.disconnect()
  clearConnection();interrupted=false
  forget();chapter=flag;selectPath()
+ if(!syncingProfile)hall?.saveProfile({last_mode:campaign?'campaign':chapter?'story':'endless'})
 }
 $('#campaign').onclick=()=>changeMode(true,true)
 $('#story').onclick=()=>changeMode(true)
@@ -303,20 +322,26 @@ for(const key of roles){
  const option=document.createElement('button')
  option.dataset.role=key;option.style.setProperty('--job',jobs[key].color)
  option.innerHTML=emblem(key)+'<strong>'+jobs[key].name+'</strong><small>'+jobs[key].summary+'</small>'
- option.onclick=()=>{pick(key);option.blur();unlock();chime()}
+ option.onclick=()=>{pick(key);option.blur();unlock();chime();if(!syncingProfile)hall?.saveProfile({last_role:key})}
  $('#jobs').append(option)
 }
 let pending:Entry|undefined,continuing:Entry|undefined,paused=false
 function refreshRuns(){
- list(e=>{
-  if(socket.connected)return
-  continuing=e;room=e.room;ticket=e.ticket
-  $('#go').click()
- })
+ const btn=$('#continueRun')
+ if(activeRun?.started&&!socket.connected){
+  const mLabel=activeRun.mode==='campaign'?'双章远征':activeRun.mode==='endless'?'无尽试炼':'第一章'
+  const rLabel=jobs[activeRun.job as Role]?.name||''
+  btn.hidden=false
+  btn.textContent='继续对局 · '+mLabel+(rLabel?' · '+rLabel:'')
+  btn.onclick=()=>{hall?.resumeActive()}
+ }else{
+  btn.hidden=true
+ }
 }
 function exitToMenu(){
- forget();room=crypto.randomUUID().slice(0,8)
+ forget();room=''
  selectPath();refreshRuns()
+ void hall?.refreshState()
 }
 function saveAndLeave(){
  if(!socket.connected||!w||pending)return
@@ -337,6 +362,10 @@ socket.on('suspended',last=>{
 })
 socket.on('saveError',reason=>{
  if(pending){discard(pending.id);pending=undefined}
+ if(String(reason).includes('登录')){
+  hall?.openAuth(String(reason))
+  return
+ }
  if(dialog.open||atlas.open)alert(reason)
  else toast(reason)
 })
@@ -365,17 +394,42 @@ function display(play:boolean){
 }
 $('#go').onclick=async()=>{
  unlock()
+ if(!hall?.isLoggedIn()){hall?.openAuth('请先登录账号后再开始游戏');return}
  const label=$('#go span')
  label.textContent='准备中'
- try{await view.ready}catch{label.textContent='载入失败';toast('素材载入失败，请刷新页面重试');return}
+ try{await view.ready}catch{label.textContent='载入失败';toast('素材载入失败，请刷新页面重试');selectPath();return}
  resetInput()
  chime()
- if(dead&&socket.connected)socket.emit('restart',saved(role))
- else if(!socket.connected){
-  if(socket.active)socket.disconnect()
-  clearConnection()
-  socket.auth={campaign,party:guestParty||!!location.hash,token:sessionToken(),room,ticket,continueOnly:!!continuing,role,chapter,branch,seed:seed.value,kit:saved(role)};socket.connect()}
- else display(true)
+ if(dead&&socket.connected){socket.emit('restart',saved(role));return}
+ if(socket.connected){display(true);return}
+ if(activeRun?.started){
+  if(hall.resumeActive())return
+ }
+ if(activeRun&&!activeRun.started){
+  selectPath()
+  hall.openHall('队伍')
+  toast('你已在组队房间中，请在远征大厅开始挑战或离开队伍')
+  return
+ }
+ if(socket.active)socket.disconnect()
+ clearConnection()
+ if(!room.startsWith('@')){
+  const res=await hall.startSolo({
+   mode:campaign?'campaign':chapter?'story':'endless',
+   job:role,
+   branch,
+   seed:seed.value
+  })
+  if(!res?.ok||!res.code){
+   selectPath()
+   toast(res?.error||'无法创建对局，请稍后重试')
+   return
+  }
+  room=res.code
+  ticket=''
+ }
+ socket.auth={campaign,token:sessionToken(),room,ticket,continueOnly:!!continuing,role,chapter,branch,seed:seed.value,kit:saved(role)}
+ socket.connect()
 }
 function atlasSend(action:string,from:number,i:number){socket.emit(action,from,i)}
 function previewRoad(){
@@ -385,6 +439,8 @@ function previewRoad(){
 }
 $('#previewRoad').onclick=$('#atlasOpen').onclick=previewRoad
 socket.on('world',(v:World)=>{
+ if((v as any).route==='__same__'&&w)v.route=w.route
+ if((v as any).terrain==='__same__'&&w)v.terrain=w.terrain
  const p=v.people[memberId!]
  if(!p)return
  ambience(v,w,memberId)
@@ -485,7 +541,7 @@ socket.on('world',(v:World)=>{
  const label=pending?pending+' 已预输入':''
  if($('#queued').textContent!==label)$('#queued').textContent=label
 })
-socket.on('closed',()=>{forget();toast('这支小队已经通过第一间，已为你准备新房间');room=crypto.randomUUID().slice(0,8)})
+socket.on('closed',()=>{forget();toast('这支小队已经通过第一间，已为你准备返回大厅');room='';void hall?.refreshState()})
 socket.on('full',()=>toast('房间已满，请选择其他房间'))
 socket.on('connect_error',err=>{
  const status=(err as Error&{description?:unknown}).description
@@ -511,6 +567,7 @@ socket.on('disconnect',reason=>{
 socket.on('disconnect',()=>{theme('menu');hideReport();document.body.classList.remove('accountFight');dialog.close();atlas.close();armory.close();clearDrafts();bench.close();rewards.hide();waitingForDeath=0;resetInput();w=undefined;dead=false;display(false);$('#go span').textContent='重新连接';$('#outcome').hidden=true;$('h1').textContent='符文铸师'
  if(paused){paused=false;exitToMenu()}
  else if(continuing&&!socket.active){continuing=undefined;exitToMenu()}
+ else void hall?.refreshState()
 })
 let sent='',sentAt=0
 function resetInput(){
@@ -563,13 +620,53 @@ function openBench(){
 }
 $('#dismiss').onclick=()=>bench.close()
 $('#prepare').onclick=$('#formulaBar').onclick=$('#restForge').onclick=openBench
-mountHall((code,job,story,both)=>{
+hall=mountHall((code,job,story,both,savedBranch=0)=>{
  if(socket.connected)return
- forget();continuing=undefined;room=code;campaign=both;chapter=story;branch=0;pick(job);selectPath()
- $('#go').click()
-},()=>seed.value)
+ forget();continuing=undefined;room=code;campaign=both;chapter=story;branch=savedBranch;pick(job);selectPath()
+ if(socket.active)socket.disconnect()
+ clearConnection()
+ socket.auth={campaign,token:sessionToken(),room,ticket:'',continueOnly:false,role:job,chapter:story,branch:savedBranch,seed:seed.value,kit:saved(job)}
+ socket.connect()
+},()=>seed.value,{
+ getBranch:()=>branch,
+ onState:r=>{
+  activeRun=r.m||null
+  if(!profileLoaded&&r.profile){
+   profileLoaded=true
+   syncingProfile=true
+   try{
+    if(r.profile.prefs){
+     applyPrefs(r.profile.prefs)
+     quality.value=prefs.quality;meter.checked=prefs.fps;feedback.checked=prefs.feedback;resolution()
+    }
+    if(r.profile.kits)importKits(r.profile.kits)
+    if(!socket.connected){
+     const pm=r.profile.last_mode
+     if(pm==='endless'||pm==='campaign'||pm==='story'){
+      campaign=pm==='campaign';chapter=pm!=='endless'
+     }
+     if(r.profile.last_branch===0||r.profile.last_branch===1)branch=r.profile.last_branch
+     if(r.profile.last_role&&roles.includes(r.profile.last_role))pick(r.profile.last_role)
+     else selectPath()
+    }
+   }finally{syncingProfile=false}
+  }
+  refreshRuns()
+  if(!socket.connected&&!dead)selectPath()
+ },
+ onLogout:()=>{
+  activeRun=null
+  profileLoaded=false
+  if(socket.connected||socket.active)socket.disconnect()
+  forget();room=''
+  refreshRuns();selectPath()
+ }
+})
+onPrefsSaved(raw=>hall.saveProfile({prefs:raw}))
+onKitsSaved(raw=>hall.saveProfile({kits:raw}))
 window.onkeydown=e=>{
  const code=action(e.code);if(document.querySelector('#preferences[open]'))return
+ if(!document.getElementById('authGate')?.hidden)return
  if(document.querySelector('#hall[open],#finalReport[open]')||e.target instanceof HTMLInputElement)return
  if(shelf.open)return
  if(e.target===seed)return
@@ -611,7 +708,7 @@ function send(spell=false){
   if(l<12)dest=undefined
   else {({x,y}=toward(p,dest,w))}
  }
- const aim=view instanceof Dungeon?view.worldPoint(mouse,1.13):{x:point.x,y:point.y+27/project}
+ const aim=isDungeon(view)?view.worldPoint(mouse,1.13):{x:point.x,y:point.y+27/project}
  const a=Math.atan2(aim.y-p.y,aim.x-p.x)
  if(spell&&p.hp){
   if(p.chill)toast('冻结中')
@@ -627,7 +724,7 @@ function send(spell=false){
  socket.emit('input',packet)
  roll=false
 }
-setInterval(send,33)
+setInterval(send,50)
 let previous=performance.now()
 function frame(time:number){
  const delta=Math.min(100,time-previous)
