@@ -2,6 +2,7 @@ import type {Hero,World,Mob,Point} from './world.ts'
 import {has} from './paths.ts'
 import {jobs,roles,type Role} from './roles.ts'
 import {shield,freeze} from './runes.ts'
+import {metaBonus} from './progression.ts'
 
 import {iceCfg,iceRunes,foes,limits,baseCrit,slots,values,main,resale,type Stat} from './balance.ts'
 export * from './balance.ts'
@@ -76,7 +77,7 @@ export function change(w:World,p:Hero,action:string,uid:number,rev:number){
  }else return false
  item.fresh=false
  const after=stats(p)
- p.maxHp+=after.hp-before.hp;p.maxMp=100+after.mana
+ p.maxHp+=after.hp-before.hp;p.maxMp=100+metaBonus(p.metaLevel).mp+after.mana
  p.hp=Math.min(p.hp,p.maxHp);p.mp=Math.min(p.mp,p.maxMp)
  p.ward=Math.min(p.ward,Math.floor(p.maxHp*limits.totalWard/100))
  p.revision++
@@ -98,7 +99,7 @@ export function chillCredit(p:Hero){
 }
 export function directFactor(p:Hero,fire:boolean,ice:boolean){
  const s=stats(p)
- return 1+(s.power+((fire||ice)?s.element:0)+(fire&&s.count[0]>=2?10:0)+(ice?s.icePower:0)+(ice&&s.count[3]>=2?10:0))/100
+ return 1+(s.power+metaBonus(p.metaLevel).power+((fire||ice)?s.element:0)+(fire&&s.count[0]>=2?10:0)+(ice?s.icePower:0)+(ice&&s.count[3]>=2?10:0))/100
 }
 export function area(w:World,id:string,o:Point,n:number,r=110){
  w.effect(o,'blast',0,id,0,r)

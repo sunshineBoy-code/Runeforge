@@ -14,6 +14,7 @@ import {growth,has} from './paths.ts'
 import * as R from './runes.ts'
 import * as C from './chapter.ts'
 import {jobs,slash,type Role} from './roles.ts'
+import {metaBonus} from './progression.ts'
 import {clearPosts,obstacles,toward} from './layout.ts'
 export type Point={x:number,y:number}
 export const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -24,8 +25,13 @@ export type Fire=Point & {id:string,uid:number,t:number,age:number,r:number,whit
 export const dt=1/30
 export const project=.76, reach=97, swingAngle=.96, windup=foes.warning
 export const dashSteps=[32,29,23,17,12,7]
-export function player(role:Role="mage",path=-1){
- return {cold:0,revived:0,rescues:0,saving:'',aidTicks:0,aidHp:0,nextPing:0,ping:undefined as (Point&{until:number})|undefined,envNext:0,claimed:false,receipt:'',stopResult:'',orders:[] as number[],...G.gearState(),...growth(path),...Forge.loadout(role,path>=0),x:900,y:650,slot:0,speed:0,vx:0,vy:0,focus:false,role,hp:jobs[role].hp,maxHp:jobs[role].hp,skill:0,guard:0,aid:0,request:false,mp:100,cd:0,inv:0,dash:0,dx:0,dy:0,fire:0,fireTotal:10,poseTicks:0,poseAim:0,raising:false,kills:0,stride:0,tap:undefined as {a:number,b:number,t:number}|undefined,hurt:0,aim:0,buffer:0,
+export function player(role:Role="mage",path=-1,metaLevel=1){
+ const mb=metaBonus(metaLevel)
+ const g=growth(path)
+ const gs=G.gearState()
+ const maxHp=jobs[role].hp+mb.hp
+ const maxMp=100+mb.mp
+ return {cold:0,revived:0,rescues:0,saving:'',aidTicks:0,aidHp:0,nextPing:0,ping:undefined as (Point&{until:number})|undefined,envNext:0,claimed:false,receipt:'',stopResult:'',orders:[] as number[],...gs,maxMp,...g,coins:g.coins+(path>=0?mb.coins:0),...Forge.loadout(role,path>=0),metaLevel,x:900,y:650,slot:0,speed:0,vx:0,vy:0,focus:false,role,hp:maxHp,maxHp,skill:0,guard:0,aid:0,request:false,mp:maxMp,cd:0,inv:0,dash:0,dx:0,dy:0,fire:0,fireTotal:10,poseTicks:0,poseAim:0,raising:false,kills:0,stride:0,tap:undefined as {a:number,b:number,t:number}|undefined,hurt:0,aim:0,buffer:0,
  input:{x:0,y:0,a:0,cast:false,roll:false,walk:false,b:0}}
 }
 export type Hero=ReturnType<typeof player>

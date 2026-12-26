@@ -3,6 +3,7 @@ import {book} from './book.ts'
 import {social as cfg} from './social.ts'
 import {io} from './ws-client.ts'
 import {jobs,roles,type Role} from './roles.ts'
+import {formatBonus,type Progression} from './progression.ts'
 import './lobby.css'
 
 const key='spell-session'
@@ -147,13 +148,22 @@ export function mountHall(
  function updateAccountHeader(r:any){
   if(!r?.u){
    document.getElementById('account')!.textContent='◆　请先登录'
-   userBadge.textContent=''
+   userBadge.innerHTML=''
+   userBadge.title=''
    return
   }
+  const prog:Progression|undefined=r.progression
+  const lvTag=prog?'Lv.'+prog.level+' ':''
   const count=(r.inv?1:0)+r.friends.filter((f:any)=>!f.accepted&&f.sender!==r.u.id).length
-  document.getElementById('account')!.textContent='◆　'+r.u.nick+' · 账号与组队'+(count?' • '+count:'')
+  document.getElementById('account')!.textContent='◆　'+lvTag+r.u.nick+' · 账号与组队'+(count?' • '+count:'')
   const wins=Number(r.stats?.wins||0),kills=Number(r.stats?.kills||0)
-  userBadge.textContent='通关 '+wins+'　·　击杀 '+kills+(r.m?.started?'　·　有未完成对局':'')
+  if(prog){
+   const pct=Math.round(prog.progress*100)
+   userBadge.innerHTML='<b>Lv.'+prog.level+' · '+esc(prog.title)+'</b><span class="xpBar"><i style="width:'+pct+'%"></i></span><span>通关 '+wins+' · 击杀 '+kills+(r.m?.started?' · 有未完成对局':'')+'</span>'
+   userBadge.title='局外加成：'+formatBonus(prog.bonus)+(prog.maxLevel?'（已满级）':' · 距升级还差 '+(prog.need-prog.into)+' 经验')
+  }else{
+   userBadge.textContent='通关 '+wins+'　·　击杀 '+kills+(r.m?.started?'　·　有未完成对局':'')
+  }
  }
 
  function draw(){
@@ -168,7 +178,11 @@ export function mountHall(
   let body=''
   if(!d)body='<h2>登录圣堂</h2><input id="hlogin" placeholder="账号 · 字母、数字或下划线" maxlength="32"><input type="password" id="hpassword" placeholder="密码 · 至少 8 位" maxlength="128"><input id="hnick" placeholder="昵称 · 注册时填写" maxlength="24">'+btn('login','登录')+btn('register','注册新账号')
   else{
-   body=line('<strong>'+esc(d.u.nick)+'</strong>',btn('logout','退出登录'))+'<nav>'+['队伍','角色','好友','消息','战绩','成就','排行'].map(t=>btn('tab',t===tab?'◆ '+t:t,t)).join('')+'</nav>'
+   const prog:Progression|undefined=d.progression
+   const lvCard=prog
+    ?'<section class="levelCard"><div class="hrow"><strong>Lv.'+prog.level+' · '+esc(prog.title)+'</strong><small>'+(prog.maxLevel?'已达满级 · 总经验 '+prog.xp:'经验 '+prog.into+' / '+prog.need)+'</small></div><div class="xpBar large"><i style="width:'+Math.round(prog.progress*100)+'%"></i></div><small class="bonusLine">局外属性加成：'+esc(formatBonus(prog.bonus))+'</small></section>'
+    :''
+   body=line('<strong>'+esc(d.u.nick)+'</strong>',btn('logout','退出登录'))+lvCard+'<nav>'+['队伍','角色','好友','消息','战绩','成就','排行'].map(t=>btn('tab',t===tab?'◆ '+t:t,t)).join('')+'</nav>'
    if(tab==='角色')body+='<h3>我的角色　'+d.chars.length+' / 4</h3>'+d.chars.map((c:any)=>line(esc(c.name)+' · '+title(c.job),btn('delete','删除',c.id))).join('')+'<input id="hname" placeholder="新角色姓名" maxlength="24"><select id="hjob">'+roles.map(r=>'<option value="'+r+'">'+title(r)+'</option>').join('')+'</select>'+btn('create','创建角色')
    if(tab==='队伍'){
     if(m){
@@ -336,6 +350,22 @@ export function mountHall(
   notice='成就解锁 · '+names.join('、')
   const panel=document.querySelector('#finalReport[open]')
   if(panel){const msg=document.createElement('p');msg.textContent=notice;panel.querySelector('h2')?.after(msg)}
+ })
+ socket.on('xpGain',(info:{gained:number,oldLevel:number,newLevel:number,progression:Progression})=>{
+  const up=info.newLevel>info.oldLevel
+  if(up)medal()
+  const text=up
+   ?'经验 +'+info.gained+' · 等级提升！Lv.'+info.oldLevel+' → Lv.'+info.newLevel+'「'+info.progression.title+'」'
+   :'本局获得经验 +'+info.gained+'（Lv.'+info.progression.level+' · '+info.progression.into+'/'+info.progression.need+'）'
+  notice=text
+  if(data){data.progression=info.progression;updateAccountHeader(data);if(box.open)draw()}
+  const panel=document.querySelector('#finalReport[open]')
+  if(panel){
+   const msg=document.createElement('p')
+   msg.className='xpNotice'+(up?' levelUp':'')
+   msg.textContent=text
+   panel.querySelector('h2')?.after(msg)
+  }
  })
  socket.on('invite',a=>{invite=a.code;notice=a.name+' 邀请你组队';tab='队伍';if(box.open)draw()})
  let seen=''

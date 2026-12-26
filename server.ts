@@ -184,7 +184,7 @@ io.on('connection',s=>{
  }else{
  const seat=Array.from({length:expedition.party},(_,i)=>i).find(slot=>Object.values(combined(w)).every(p=>p.slot!==slot))!
  const role=roleOf(s.handshake.auth.role)
- w.people[id]=player(role,w.room?pathOf(role,s.handshake.auth.branch):-1)
+ w.people[id]=player(role,w.room?pathOf(role,s.handshake.auth.branch):-1,Number(account.level||1))
  if(!w.room)equip(w,w.people[id],s.handshake.auth.kit)
  w.people[id].envNext=w.ticks+env.minWarning
  w.people[id].slot=seat;w.people[id].x+= [0,52,-52,104][seat]

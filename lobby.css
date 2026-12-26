@@ -48,5 +48,15 @@
 #authGate .gateSubmit:hover{filter:brightness(1.18)}
 #authGate .gateSubmit:disabled{opacity:.6;cursor:wait}
 #authGate #gateMsg{min-height:1.4em;margin:6px 0 0;font:13px/1.5 "Microsoft YaHei",sans-serif;color:#ff9f7f;text-align:center}
-#userBadge{position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:6;font:12px/1.4 "Microsoft YaHei",sans-serif;color:#d6bc93;background:#120d0acc;border:1px solid #8a664277;padding:4px 12px;letter-spacing:.5px;white-space:nowrap}
+#userBadge{position:absolute;top:64px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:10px;font:12px/1.4 "Microsoft YaHei",sans-serif;color:#d6bc93;background:#120d0ad9;border:1px solid #8a664277;padding:5px 14px;letter-spacing:.5px;white-space:nowrap}
 #userBadge:empty{display:none}
+#userBadge b{color:#ffdf9c;font-weight:600}
+.xpBar{display:inline-block;width:72px;height:6px;background:#2a1c15;border:1px solid #8a664299;border-radius:3px;overflow:hidden;vertical-align:middle}
+.xpBar i{display:block;height:100%;background:linear-gradient(90deg,#c97a2b,#ffdf95);transition:width .35s ease}
+.xpBar.large{display:block;width:100%;height:8px;margin:6px 0}
+#hall .levelCard{background:#18100d;border:1px solid #966d4288;padding:10px 12px;margin:8px 0 4px}
+#hall .levelCard .hrow{border-bottom:0;padding:0}
+#hall .levelCard strong{color:#ffdf9c;font-size:15px}
+#hall .levelCard .bonusLine{display:block;color:#d6b98b;font-size:12px;letter-spacing:.5px}
+#finalReport .xpNotice{color:#ffdf9c;background:#241710;border:1px solid #a97a4988;padding:8px 12px;margin:10px 0}
+#finalReport .xpNotice.levelUp{background:linear-gradient(90deg,#3d1c10,#6e3616,#3d1c10);border-color:#f2c272;color:#fff1cc;font-weight:bold}

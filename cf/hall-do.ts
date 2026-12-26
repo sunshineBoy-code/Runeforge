@@ -6,6 +6,7 @@ import { accept, social as cfg } from '../social.ts'
 import { jobs, roles, type Role } from '../roles.ts'
 import { expedition } from '../balance.ts'
 import { lifetime } from '../journal.ts'
+import { calculateRunXp, levelFromXp } from '../progression.ts'
 
 const PORT_PARTITION = 443
 const policy = { characters: 4, sessionDays: 7, history: records.recent, minPassword: 8, maxPassword: 128 }
@@ -118,6 +119,7 @@ export class HallDO extends DurableObject<Env> {
    this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_friends (sender INTEGER NOT NULL, recipient INTEGER NOT NULL, accepted INTEGER DEFAULT 0, PRIMARY KEY (sender, recipient))'),
    this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_profiles (uid INTEGER PRIMARY KEY, last_role TEXT, last_mode TEXT, last_branch INTEGER DEFAULT 0, prefs TEXT, kits TEXT, updated INTEGER)'),
    this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_room_meta (code TEXT PRIMARY KEY, branch INTEGER DEFAULT 0, solo INTEGER DEFAULT 0, job TEXT)'),
+   this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_progression (uid INTEGER PRIMARY KEY, xp INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)'),
    this.env.DB.prepare('DELETE FROM spell_sessions WHERE expires <= ?').bind(Date.now()),
    this.env.DB.prepare('DELETE FROM spell_members WHERE code IN (SELECT code FROM spell_rooms WHERE port = ? AND created < ?)').bind(PORT_PARTITION, Date.now() - lifetime),
    this.env.DB.prepare('DELETE FROM spell_rooms WHERE port = ? AND code NOT IN (SELECT code FROM spell_members)').bind(PORT_PARTITION),
@@ -307,22 +309,27 @@ export class HallDO extends DurableObject<Env> {
  }
 
  private async getMember(uid: number): Promise<AccountSeat | undefined> {
-  const rows = await this.qAll<AccountSeat>(
+  const rows = await this.qAll<AccountSeat & { xp?: number }>(
    `SELECT m.uid, m.cid, m.code, m.ready, m.ticket, m.entered,
      r.host, r.started, r.seed, l.title, md.mode,
      COALESCE(rm.job, c.job) AS job, c.name,
-     COALESCE(rm.branch, 0) AS branch, COALESCE(rm.solo, 0) AS solo
+     COALESCE(rm.branch, 0) AS branch, COALESCE(rm.solo, 0) AS solo,
+     COALESCE(pr.xp, 0) AS xp
     FROM spell_members m
     JOIN spell_rooms r USING(code)
     LEFT JOIN spell_locks l USING(code)
     LEFT JOIN spell_modes md USING(code)
     LEFT JOIN spell_room_meta rm USING(code)
+    LEFT JOIN spell_progression pr ON m.uid = pr.uid
     JOIN spell_characters c ON m.cid = c.id
     WHERE m.uid = ? AND r.port = ?`,
    uid,
    PORT_PARTITION
   )
-  return rows[0]
+  const row = rows[0]
+  if (!row) return undefined
+  const level = levelFromXp(Number(row.xp || 0)).level
+  return { ...row, level }
  }
 
  private async bestFor(uid: number) {
@@ -388,7 +395,7 @@ export class HallDO extends DurableObject<Env> {
   await this.serial(async () => {
    const m = await this.getMember(item.uid)
    if (m && m.code === item.code) {
-    await this.qRun(
+    const histRes = await this.qRun(
      'INSERT OR IGNORE INTO spell_history (uid, code, hero, result, kills, seconds, ended) VALUES (?, ?, ?, ?, ?, ?, ?)',
      item.uid,
      item.code,
@@ -398,6 +405,28 @@ export class HallDO extends DurableObject<Env> {
      item.seconds,
      item.ended
     )
+    if (histRes.meta.changes > 0) {
+     const gained = calculateRunXp(item.result, item.kills, item.seconds, item.detail, m.mode)
+     if (gained > 0) {
+      const curRows = await this.qAll<{ xp: number }>('SELECT xp FROM spell_progression WHERE uid = ?', item.uid)
+      const oldXp = Number(curRows[0]?.xp || 0)
+      const newXp = oldXp + gained
+      await this.qRun(
+       'INSERT OR REPLACE INTO spell_progression (uid, xp, updated) VALUES (?, ?, ?)',
+       item.uid,
+       newXp,
+       Date.now()
+      )
+      const before = levelFromXp(oldXp)
+      const after = levelFromXp(newXp)
+      this.emitToUser(item.uid, 'xpGain', {
+       gained,
+       oldLevel: before.level,
+       newLevel: after.level,
+       progression: after
+      })
+     }
+    }
     if (item.detail) {
      const ok = eligible(item.detail, item.result, item.kills, item.seconds) && item.detail.mode === (m.mode || 'story')
      const previous = ok ? awards(await this.bestFor(item.uid)) : null
@@ -513,7 +542,7 @@ export class HallDO extends DurableObject<Env> {
     const board = async (mode: string) => {
      const order = 'ticks ' + (mode === 'endless' ? 'DESC' : 'ASC') + ', kills DESC, ended ASC, uid ASC, code ASC'
      return this.qAll(
-      `SELECT u.nick AS nick, ranked.ticks AS ticks, ranked.kills AS kills
+      `SELECT u.nick AS nick, ranked.ticks AS ticks, ranked.kills AS kills, COALESCE(pr.xp, 0) AS xp
        FROM (
         SELECT r.uid AS uid, r.code AS code, r.ticks AS ticks, h.kills AS kills, h.ended AS ended,
          ROW_NUMBER() OVER (PARTITION BY r.uid ORDER BY ${order}) AS pos
@@ -522,6 +551,7 @@ export class HallDO extends DurableObject<Env> {
         WHERE r.valid = 1 AND r.mode = ? AND h.result = ?
        ) ranked
        JOIN spell_users u ON ranked.uid = u.id
+       LEFT JOIN spell_progression pr ON ranked.uid = pr.uid
        WHERE ranked.pos = 1
        ORDER BY ${order}
        LIMIT ${records.top}`,
@@ -553,7 +583,7 @@ export class HallDO extends DurableObject<Env> {
 
    if (op === 'state') {
     await this.sweepOfflineHosts()
-    const [m, chars, rooms, history, statsRows, friends, profileRows] = await Promise.all([
+    const [m, chars, rooms, history, statsRows, friends, profileRows, progRows] = await Promise.all([
      this.getMember(id),
      this.qAll('SELECT id, name, job FROM spell_characters WHERE uid = ?', id),
      this.qAll(
@@ -598,9 +628,11 @@ export class HallDO extends DurableObject<Env> {
      this.qAll<Record<string, any>>(
       'SELECT last_role, last_mode, last_branch, prefs, kits, updated FROM spell_profiles WHERE uid = ?',
       id
-     )
+     ),
+     this.qAll<{ xp: number }>('SELECT xp FROM spell_progression WHERE uid = ?', id)
     ])
     const profile = profileRows[0] || null
+    const progression = levelFromXp(Number(progRows[0]?.xp || 0))
     const stats = statsRows[0] || { duration: 0, kills: 0, wins: 0 }
     const team = m
      ? await this.qAll<Record<string, any>>(
@@ -647,7 +679,8 @@ export class HallDO extends DurableObject<Env> {
      history,
      stats,
      friends,
-     profile
+     profile,
+     progression
     })
    }
 

@@ -18,6 +18,7 @@ export interface AccountSeat {
  name: string
  branch?: number
  solo?: number
+ level?: number
 }
 
 export interface PendingResult {

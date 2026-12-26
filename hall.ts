@@ -8,6 +8,7 @@ import type {Server} from 'socket.io'
 import {jobs,roles,type Role} from './roles.ts'
 import {expedition} from './balance.ts'
 import {lifetime} from './journal.ts'
+import {calculateRunXp,levelFromXp} from './progression.ts'
 const derive=promisify(scrypt)
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const policy={characters:4,sessionDays:7,history:records.recent,minPassword:8,maxPassword:128}
@@ -36,7 +37,8 @@ export async function hall(io:Server,pool:Pool,port:number){
  'history(uid INT,code CHAR(32),hero VARCHAR(24),result VARCHAR(12),kills INT,seconds INT,ended BIGINT,PRIMARY KEY(uid,code))',
  'friends(sender INT,recipient INT,accepted INT DEFAULT 0,PRIMARY KEY(sender,recipient))',
  'profiles(uid INT PRIMARY KEY,last_role VARCHAR(16),last_mode VARCHAR(12),last_branch INT DEFAULT 0,prefs MEDIUMTEXT,kits TEXT,updated BIGINT)',
- 'room_meta(code CHAR(32) PRIMARY KEY,branch INT DEFAULT 0,solo INT DEFAULT 0,job VARCHAR(16))'
+ 'room_meta(code CHAR(32) PRIMARY KEY,branch INT DEFAULT 0,solo INT DEFAULT 0,job VARCHAR(16))',
+ 'progression(uid INT PRIMARY KEY,xp BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL)'
  ])await query('CREATE TABLE IF NOT EXISTS spell_'+schema+' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')
  const user=async(token:string)=>typeof token==='string'&&(await query('SELECT id,nick FROM spell_sessions JOIN spell_users ON uid=id WHERE token=? AND expires>?',hash(token),Date.now()))[0]
 const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
@@ -46,7 +48,10 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
       MAX(kills) kills,MAX(detail->>'$.damage'+0) damage,MAX(detail->>'$.healed'+0) healed,MAX(detail->>'$.rescues'+0) rescues`+base+' WHERE valid=1 AND uid=?',id)
   return best
  }
- const member=async(uid:number)=>(await query('SELECT m.*,r.host,r.started,r.seed,l.title,md.mode,COALESCE(rm.job,c.job) job,c.name,COALESCE(rm.branch,0) branch,COALESCE(rm.solo,0) solo FROM spell_members m JOIN spell_rooms r USING(code) LEFT JOIN spell_locks l USING(code) LEFT JOIN spell_modes md USING(code) LEFT JOIN spell_room_meta rm USING(code) JOIN spell_characters c ON cid=c.id WHERE m.uid=? AND r.port=?',uid,port))[0]
+ const member=async(uid:number)=>{
+  const row=(await query('SELECT m.*,r.host,r.started,r.seed,l.title,md.mode,COALESCE(rm.job,c.job) job,c.name,COALESCE(rm.branch,0) branch,COALESCE(rm.solo,0) solo,COALESCE(pr.xp,0) xp FROM spell_members m JOIN spell_rooms r USING(code) LEFT JOIN spell_locks l USING(code) LEFT JOIN spell_modes md USING(code) LEFT JOIN spell_room_meta rm USING(code) LEFT JOIN spell_progression pr ON m.uid=pr.uid JOIN spell_characters c ON cid=c.id WHERE m.uid=? AND r.port=?',uid,port))[0]
+  return row?{...row,level:levelFromXp(Number(row.xp||0)).level}:undefined
+ }
  let tail=Promise.resolve()
  function serial<T>(fn:()=>Promise<T>){const next=tail.then(fn);tail=next.then(()=>{},()=>{});return next}
  async function leave(m:any){
@@ -124,7 +129,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
    if(op==='records'){
     const board=async(mode:string)=>{
      const order='ticks '+(mode==='endless'?'DESC':'ASC')+',kills DESC,ended ASC,uid ASC,code ASC'
-     return query("SELECT nick,ticks,kills FROM (SELECT uid,code,ticks,kills,ended,ROW_NUMBER() OVER(PARTITION BY uid ORDER BY "+order+") pos"+base+"WHERE valid=1 AND mode=? AND result=?) ranked JOIN spell_users ON uid=id WHERE pos=1 ORDER BY "+order+" LIMIT "+records.top,mode,mode==='endless'?'lost':'won')
+     return query("SELECT nick,ticks,kills,COALESCE(pr.xp,0) xp FROM (SELECT uid,code,ticks,kills,ended,ROW_NUMBER() OVER(PARTITION BY uid ORDER BY "+order+") pos"+base+"WHERE valid=1 AND mode=? AND result=?) ranked JOIN spell_users ON uid=id LEFT JOIN spell_progression pr ON ranked.uid=pr.uid WHERE pos=1 ORDER BY "+order+" LIMIT "+records.top,mode,mode==='endless'?'lost':'won')
     }
     const [best,recent,campaign,story,endless]=await Promise.all([
      bestFor(id),
@@ -135,16 +140,17 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
    }
    if(op==='state'){
     s.join('friend'+id)
-    const [m,chars,rooms,history,statsRows,friends,profileRows]=await Promise.all([
+    const [m,chars,rooms,history,statsRows,friends,profileRows,progRows]=await Promise.all([
      member(id),
      query('SELECT id,name,job FROM spell_characters WHERE uid=?',id),
      query('SELECT code,nick,MAX(md.mode) mode,MAX(title) title,MAX(spell_locks.digest IS NOT NULL) locked,COUNT(*) AS size FROM spell_rooms LEFT JOIN spell_locks USING(code) LEFT JOIN spell_modes md USING(code) JOIN spell_members USING(code) JOIN spell_users ON host=id WHERE port=? AND started=0 GROUP BY code,nick',port),
      query('SELECT hero,result,kills,seconds,ended FROM spell_history WHERE uid=? ORDER BY ended DESC LIMIT '+policy.history,id),
      query("SELECT SUM(seconds) AS duration,SUM(kills) AS kills,SUM(result='won') AS wins FROM spell_history WHERE uid=?",id),
      query('SELECT id,nick,login,accepted,sender FROM spell_friends JOIN spell_users ON id=IF(sender=?,recipient,sender) WHERE sender=? OR recipient=?',id,id,id),
-     query('SELECT last_role,last_mode,last_branch,prefs,kits,updated FROM spell_profiles WHERE uid=?',id)
+     query('SELECT last_role,last_mode,last_branch,prefs,kits,updated FROM spell_profiles WHERE uid=?',id),
+     query('SELECT xp FROM spell_progression WHERE uid=?',id)
     ])
-    const [stats]=statsRows,profile=profileRows[0]||null
+    const [stats]=statsRows,profile=profileRows[0]||null,progression=levelFromXp(Number(progRows[0]?.xp||0))
     const team=m?await query('SELECT m.uid,name,job,ready FROM spell_members m JOIN spell_characters ON cid=id WHERE code=?',m.code):[]
     if(m)delete m.ticket
     const onlineUids=new Set<number>()
@@ -161,7 +167,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
     }
     const inv=invites.get(id)
     if(inv&&inv.until<=Date.now()){post(inv.code,'系统 · 邀请已过期');invites.delete(id)}
-    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends,profile})
+    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends,profile,progression})
    }
    if(op==='saveProfile'){
     const [cur]=await query('SELECT last_role,last_mode,last_branch,prefs,kits FROM spell_profiles WHERE uid=?',id)
@@ -298,7 +304,17 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
   const {uid,code,result,kills,seconds,ended,detail}=JSON.parse(readFileSync(file,'utf8'))
   const m=await member(uid)
   if(m&&m.code===code){
-   await query('INSERT IGNORE INTO spell_history VALUES(?,?,?,?,?,?,?)',uid,code,m.name,result,kills,seconds,ended)
+   const histRes=await query('INSERT IGNORE INTO spell_history VALUES(?,?,?,?,?,?,?)',uid,code,m.name,result,kills,seconds,ended)
+   if(histRes.affectedRows){
+    const gained=calculateRunXp(result,kills,seconds,detail,m.mode)
+    if(gained>0){
+     const [cur]=await query('SELECT xp FROM spell_progression WHERE uid=?',uid)
+     const oldXp=Number(cur?.xp||0),newXp=oldXp+gained
+     await query('REPLACE INTO spell_progression(uid,xp,updated) VALUES(?,?,?)',uid,newXp,Date.now())
+     const before=levelFromXp(oldXp),after=levelFromXp(newXp)
+     io.of('/hall').to('friend'+uid).emit('xpGain',{gained,oldLevel:before.level,newLevel:after.level,progression:after})
+    }
+   }
    if(detail){
     const ok=eligible(detail,result,kills,seconds)&&detail.mode===(m.mode||'story')
     const previous=ok?awards(await bestFor(uid)):null

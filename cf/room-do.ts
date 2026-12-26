@@ -633,7 +633,7 @@ export class RoomDO extends DurableObject<Env> {
       Object.values(combined(w)).every(p => p.slot !== slot)
      )!
      const role = roleOf(auth.role)
-     w.people[id] = player(role, w.room ? pathOf(role, auth.branch) : -1)
+     w.people[id] = player(role, w.room ? pathOf(role, auth.branch) : -1, Number(account.level || 1))
      if (!w.room) equip(w, w.people[id], auth.kit)
      w.people[id].envNext = w.ticks + envCfg.minWarning
      w.people[id].slot = seat
