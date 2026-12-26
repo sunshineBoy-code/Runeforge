@@ -5,6 +5,7 @@ import {atlas,chart} from './atlas.ts'
 import {cleanSeed} from './route.ts'
 import {expedition} from './balance.ts'
 import {armory,renderGear,openGear} from './armory.ts'
+import {openStash,renderStash,setStashTip,stashDialog,type StashData} from './stash.ts'
 import {qTime,evadeTime} from './gear.ts'
 import {clearDrafts,updateMarket,runeLabel,bench,assemble,saved,showSpell,importKits,onKitsSaved} from './workbench.ts'
 import {recipe} from './forge.ts'
@@ -28,6 +29,7 @@ import {mountHall,sessionToken,type HallApi} from './lobby.ts'
 let room=''
 let hall!:HallApi
 let activeRun:any=null
+let stashData:StashData={items:[],worn:[0,0,0,0,0,0]}
 let profileLoaded=false
 let syncingProfile=false
 const rewards=new Rewards()
@@ -135,8 +137,11 @@ quality.onchange=()=>{prefs.quality=quality.value;savePrefs();monitor=new Meter(
 meter.onchange=()=>{prefs.fps=meter.checked;savePrefs();resolution()}
 feedback.onchange=()=>{prefs.feedback=feedback.checked;savePrefs()}
 settings(()=>{resetInput();if(socket.connected)socket.emit('rescue',false)},()=>{
- const talent=$('#talent strong')
- if(talent.textContent)talent.textContent=talent.textContent.replace(/^[^　]+/,displayKey('KeyQ'))
+ const sk=jobs[role].skills
+ skillButtons.forEach((btn,idx)=>{
+  const bEl=btn.querySelector('b')
+  if(bEl)bEl.textContent=prefs.controlMode==='wasd'?String(idx+1):displayKey('Skill'+sk[idx].key)
+ })
  quality.value=prefs.quality;meter.checked=prefs.fps;feedback.checked=prefs.feedback;resolution()
 })
 const gallery=$('#gallery'),preview=$('#preview')
@@ -246,15 +251,25 @@ $('#audio').onclick=()=>{
 function choose(j:number){
  b=j
  document.querySelectorAll('#slots button').forEach((el,i)=>el.classList.toggle('selected',i===j))
- $('#active').textContent=jobs[role].attacks[j]+'　·　Q '+jobs[role].q
+ const sk=jobs[role].skills
+ $('#active').textContent=jobs[role].attacks[j]+'　·　Q '+sk[0].name+' / W '+sk[1].name+' / E '+sk[2].name+' / R '+sk[3].name
  send()
 }
-const power=$('#power')
-function useSkill(){
+const qwerBar=$('#qwerBar')
+let skillButtons:HTMLButtonElement[]=[]
+function castClassSkill(slot:number){
  if(!menu.hidden||dialog.open||!w?.people[memberId!]?.hp)return
- socket.emit('skill')
+ const p=w.people[memberId!]
+ const spec=jobs[p.role].skills[slot]
+ if(!spec)return
+ if(p.chill){toast('冻结中');return}
+ if((p.cds?.[slot]||0)>0){toast(spec.name+' 冷却中');return}
+ if(p.mp<spec.mp){toast('魔力不足');return}
+ const point=view.worldPoint(mouse)
+ const aimPt=isDungeon(view)?view.worldPoint(mouse,1.13):{x:point.x,y:point.y+27/project}
+ const a=Math.atan2(aimPt.y-p.y,aimPt.x-p.x)
+ socket.emit('castSkill',slot,a,aimPt.x,aimPt.y)
 }
-power.onclick=()=>{power.blur();useSkill()}
 function selectPath(){
  $('#seedBox').hidden=!chapter
  $('#story').setAttribute('aria-pressed',String(chapter&&!campaign))
@@ -296,13 +311,22 @@ function pick(next:Role){
  document.documentElement.style.setProperty('--accent',job.color)
  document.body.dataset.role=role
  for(const button of document.querySelectorAll<HTMLButtonElement>('#jobs button'))button.setAttribute('aria-pressed',String(button.dataset.role===role))
- $('#talent strong').textContent=displayKey('KeyQ')+'　'+job.q+'　·　'+job.cd+' 秒'
- $('#talent span').textContent=job.detail
- $('#jobGuide').textContent=job.title+'　·　'+job.hp+' 生命。'+job.q+'，'+job.detail+'。'+(role==='healer'?'命中每隔约 0.67 秒为附近生命比例最低的存活角色恢复 5 点生命。':role==='control'?'命中减速 45%，冻结期间非灼烧伤害提高 25%。':'')
- power.querySelector('svg')?.remove()
- power.insertAdjacentHTML('afterbegin',emblem(role))
- power.title=job.q+' · '+job.detail
- power.setAttribute('aria-label',power.title)
+ const sk=job.skills
+ $('#talent strong').textContent='Q '+sk[0].name+' · W '+sk[1].name+' · E '+sk[2].name+' · R '+sk[3].name
+ $('#talent span').textContent=job.detail+'（R 大招：'+sk[3].detail+'）'
+ $('#jobGuide').textContent=job.title+'　·　'+job.hp+' 生命。'+sk.map(s=>s.key+' '+s.name+'（'+s.detail+'）').join('；')+'。'
+ qwerBar.replaceChildren()
+ skillButtons=sk.map((s,idx)=>{
+  const btn=document.createElement('button')
+  btn.className='skillBtn'+(idx===3?' ult':'')
+  const keyLabel=prefs.controlMode==='wasd'?String(idx+1):displayKey('Skill'+s.key)
+  btn.innerHTML='<i></i><b>'+keyLabel+'</b><em>'+s.name+'</em><span></span>'
+  btn.title=s.key+' · '+s.name+'（冷却 '+s.cd+' 秒 · '+s.mp+' 魔力）\n'+s.detail
+  btn.setAttribute('aria-label',s.name)
+  btn.onclick=()=>{btn.blur();castClassSkill(idx)}
+  qwerBar.append(btn)
+  return btn
+ })
  $('#slots').replaceChildren()
  job.attacks.forEach((n,i)=>{
  const el=document.createElement('button')
@@ -524,10 +548,19 @@ socket.on('world',(v:World)=>{
  $('#jobLabel').textContent=jobs[p.role].name
  $('#score').textContent='击杀  '+p.kills
  showHud(v,p);showSpell(p)
- $('#power i').style.height=p.skill/(p.qTotal||qTime(p))*100+'%'
- $('#power span').textContent=p.skill?(p.skill/30).toFixed(1):''
- power.classList.toggle('cooling',!!p.skill)
- $('#power').setAttribute('aria-disabled',String(p.skill>feel.queue||p.request||!!p.chill))
+ const jobSkills=jobs[p.role].skills
+ for(let idx=0;idx<4;idx++){
+  const btn=skillButtons[idx]
+  if(!btn)continue
+  const cd=p.cds?.[idx]||0
+  const total=p.cdTotals?.[idx]||Math.round(jobSkills[idx].cd*30)
+  const noMana=p.mp<jobSkills[idx].mp
+  btn.querySelector<HTMLElement>('i')!.style.height=(cd&&total?(cd/total*100):0)+'%'
+  btn.querySelector<HTMLElement>('span')!.textContent=cd?(cd/30).toFixed(1):''
+  btn.classList.toggle('cooling',cd>0)
+  btn.classList.toggle('noMana',!cd&&noMana)
+  btn.setAttribute('aria-disabled',String(cd>0||noMana||!!p.chill))
+ }
  for(const [el,val] of [['#health',p.hp],['#mana',p.mp]] as const){
   $(el+' div').style.height=(el==='#health'?val/p.maxHp*100:val/p.maxMp*100)+'%'
   $(el+' span').textContent=''+(el==='#health'?Math.ceil(val):Math.floor(val))
@@ -597,10 +630,29 @@ function gearAction(action:string,uid:number,revision:number){
   if(!ok)$('#gearTip').textContent='装备状态已变化，请重新选择。'
  })
 }
+function toggleHomeStash(){
+ if(!hall?.isLoggedIn()){hall?.openAuth('请先登录账号查看装备库');return}
+ if(stashDialog.open){stashDialog.close();return}
+ openStash(stashData,async(act,uid)=>{
+  const r=await hall.stashAction(act,uid)
+  if(r.error){setStashTip(r.error);return}
+  if(r.stash){stashData=r.stash;renderStash(stashData);updateStashButton()}
+  if(r.xpGained)setStashTip('分解成功！获得账号经验 +'+r.xpGained+' XP')
+  else if(act==='wear')setStashTip('已穿戴，进入单人或多人副本后自动生效')
+  else if(act==='remove')setStashTip('已卸下，放回装备库背包')
+  else if(act==='lock')setStashTip('已切换锁定状态')
+ })
+}
+function updateStashButton(){
+ const wornCount=stashData.worn.filter(u=>u&&stashData.items.some(x=>x.uid===u)).length
+ $('#openStash').textContent='C　装备库'+(stashData.items.length?' ('+wornCount+'/'+stashData.items.length+')':'')
+}
+$('#openStash').onclick=toggleHomeStash
 function toggleGear(){
+ if(!menu.hidden){toggleHomeStash();return}
  if(armory.open){armory.close();return}
  const p=w?.people[memberId!]
- if(!w||!p||dialog.open||bench.open||!menu.hidden||!(w.stage==='pick'?!p.ready:w.stage==='fight'&&p.hp))return
+ if(!w||!p||dialog.open||bench.open||!(w.stage==='pick'?!p.ready:w.stage==='fight'&&p.hp))return
  resetInput();openGear(w,p,gearAction)
 }
 $('#equipment').onclick=$('#restGear').onclick=toggleGear
@@ -631,6 +683,11 @@ hall=mountHall((code,job,story,both,savedBranch=0)=>{
  getBranch:()=>branch,
  onState:r=>{
   activeRun=r.m||null
+  if(r.stash){
+   stashData=r.stash
+   updateStashButton()
+   if(stashDialog.open)renderStash(stashData)
+  }
   if(!profileLoaded&&r.profile){
    profileLoaded=true
    syncingProfile=true
@@ -656,6 +713,9 @@ hall=mountHall((code,job,story,both,savedBranch=0)=>{
  },
  onLogout:()=>{
   activeRun=null
+  stashData={items:[],worn:[0,0,0,0,0,0]}
+  updateStashButton()
+  if(stashDialog.open)stashDialog.close()
   profileLoaded=false
   if(socket.connected||socket.active)socket.disconnect()
   forget();room=''
@@ -668,7 +728,7 @@ window.onkeydown=e=>{
  const code=action(e.code);if(document.querySelector('#preferences[open]'))return
  if(!document.getElementById('authGate')?.hidden)return
  if(document.querySelector('#hall[open],#finalReport[open]')||e.target instanceof HTMLInputElement)return
- if(shelf.open)return
+ if(shelf.open||stashDialog.open){if(e.key==='Escape'&&stashDialog.open)stashDialog.close();return}
  if(e.target===seed)return
  if(code==='Tab'&&w?.route&&!e.repeat){e.preventDefault();previewRoad();return}
  if(atlas.open)return
@@ -679,23 +739,28 @@ window.onkeydown=e=>{
  if(!gallery.hidden){if(e.key==='Escape')leave();return}
  if(dialog.open||!menu.hidden||!$('#loot').hidden)return
  if(!e.repeat&&code==='KeyG'&&w?.stage==='fight')socket.emit('signal',view.worldPoint(mouse))
- if(!e.repeat&&code==='KeyR'&&w?.stage==='fight'){
-  resetInput();socket.emit('rescue',true);return
+ if(!e.repeat&&code==='KeyF'&&w?.stage==='fight'){
+  if(w.terrain)socket.emit('interact',w.terrain.key)
+  if(Object.entries(w.people).some(([pid,q])=>pid!==memberId&&q.hp<=0)){
+   resetInput();socket.emit('rescue',true);return
+  }
  }
- if(code==='KeyF'&&!e.repeat&&w?.terrain)socket.emit('interact',w.terrain.key)
- if(code==='KeyE'&&!e.repeat)send(true)
- if(code==='KeyQ'&&!e.repeat)useSkill()
+ if(code==='SkillQ'&&!e.repeat){castClassSkill(0);return}
+ if(code==='SkillW'&&!e.repeat){castClassSkill(1);return}
+ if(code==='SkillE'&&!e.repeat){castClassSkill(2);return}
+ if(code==='SkillR'&&!e.repeat){castClassSkill(3);return}
+ if(code==='SpellD'&&!e.repeat){send(true);return}
  if(code==='KeyM'&&!e.repeat)view.veil.map=!view.veil.map
  if(code==='Space'){e.preventDefault();if(!e.repeat)roll=true}
- if(/^[1-6]$/.test(e.key)&&+e.key<=jobs[role].attacks.length&&!e.repeat)choose(+e.key-1)
+ if(prefs.controlMode!=='wasd'&&/^[1-6]$/.test(e.key)&&+e.key<=jobs[role].attacks.length&&!e.repeat)choose(+e.key-1)
  keys.add(code);if(!e.repeat)send()
 }
-window.onkeyup=e=>{const code=action(e.code);if(code==='KeyR'&&socket.connected)socket.emit('rescue',false);keys.delete(code);send()}
+window.onkeyup=e=>{const code=action(e.code);if(code==='KeyF'&&socket.connected)socket.emit('rescue',false);keys.delete(code);send()}
 window.onblur=resetInput
 function send(spell=false){
  const p=w?.people[memberId!]
  if(!socket.connected||!p||dead||w?.stage!=='fight')return
- const k=(s:string)=>+keys.has('Key'+s)
+ const k=(s:string)=>prefs.controlMode==='wasd'?+keys.has('Key'+s):0
  let x=k('D')-k('A'),y=k('S')-k('W')
  const point=view.worldPoint(mouse)
  if(walking){dest={...point};clearPosts(dest,w)}

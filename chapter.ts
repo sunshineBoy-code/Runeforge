@@ -12,6 +12,7 @@ import {trade,market,lootRune,bless} from './economy.ts'
 import {player,angle,distance,move,type World,type Hero,type Point,type Mob} from './world.ts'
 import {waves,offers,has} from './paths.ts'
 import {defend,shield} from './runes.ts'
+import {inOathZone} from './skills.ts'
 import {obstacles} from './layout.ts'
 export const traits=['吸血','迅捷','分裂','冰冻','死亡爆炸','狂暴','护盾','元素强化'] as const
 export type Affix=typeof traits[number]
@@ -40,13 +41,13 @@ export function reward(w:World,p:Hero,room:number,index:number){
 }
 function clear(w:World){
  for(const p of Object.values(w.people))cancel(p)
- w.terrain=undefined;w.magic={orbs:[],burns:[]};w.drops=[];w.mobs=[];w.shots=[];w.fields=[];w.delayed=[];w.fires=[];w.fx=[];w.danger=[]
+ w.terrain=undefined;w.magic={orbs:[],burns:[]};w.drops=[];w.mobs=[];w.shots=[];w.fields=[];w.zones=[];w.delayed=[];w.fires=[];w.fx=[];w.danger=[]
 }
 export function advance(w:World,target=w.room+1){
  clear(w);w.room=target;w.roomTime=0;w.wave=0;w.nextWave=0;w.stage='fight'
  for(const [id,p] of Object.entries(combined(w))){
   const {role,path,slot,maxHp,hp,kills,cards,stats,pool,rolled}=p
-  const next=player(role,path)
+  const next=player(role,path,p.metaLevel)
   Object.assign(next,{slot,rescues:p.rescues,envNext:p.envNext,receipt:p.receipt,gems:p.gems??[],socketed:p.socketed??[],iceTimers:p.iceTimers??{},locker:p.locker,worn:p.worn,maxMp:p.maxMp,mp:p.maxMp,revision:p.revision+1,lootCount:p.lootCount,gearDamage:p.gearDamage,criticalHits:p.criticalHits,legendHits:p.legendHits,bag:p.bag,found:p.found,lastRune:p.lastRune,kit:p.kit,casts:p.casts,procs:p.procs,coins:p.coins,maxHp,hp:hp||Math.ceil(maxHp*cfg.revive/100),kills,cards,stats,pool,rolled,x:900+[0,52,-52,104][slot]})
   next.input.b=p.input.b
   if(has(next,'护身'))shield(next,18,300,id)
@@ -251,8 +252,10 @@ export function incoming(w:World,m:Mob|undefined,p:Hero,id:string,a:number,n:num
  const hp=p.hp
  if(w.act===2)n*=winter.damage
  if(m&&raging(m))n*=ai.rageDamage
+ if(inOathZone(w,p))n*=0.75
  if(m?.kind==='boss')n=Math.min(n,Math.floor(p.maxHp*winter.bossCap)/100)
  defend(w,p,id,a,n)
+ if(p.hp<=0&&p.immortal>0){p.hp=1;p.immortal=0;shield(p,35,120,id)}
  if(!m||hp<=p.hp||!p.hp)return
  if(m.species===9)m.squadMiss=false
  if(w.act===2)cold(p,winter.hit)

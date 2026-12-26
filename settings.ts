@@ -25,7 +25,7 @@ export function settings(reset:()=>void,apply:()=>void){
   waiting=''
   box.innerHTML='<header><div><small>ASH SANCTUM　 /　OPTIONS</small><h2>游戏设置</h2></div><button id="prefClose">关闭 Esc</button></header><div class="prefGrid"><section><h3>声音</h3>'+
   Object.entries(sliders).map(([k,label])=>'<label>'+label+'<input type="range" id="vol'+k+'" min="0" max="'+options.max+'" value="'+prefs[k as keyof typeof sliders]+'"><output>'+prefs[k as keyof typeof sliders]+'%</output></label>').join('')+
-  '<label>全部静音<input type="checkbox" id="pmute"></label><h3>画面</h3><label>3D 分辨率<select id="pquality"><option value="auto">自动</option><option value="full">高 · 100%</option><option value="mid">中 · 85%</option><option value="low">低 · 70%</option></select></label><label>装饰粒子<select id="particles"><option value="0">丰富</option><option value="1">适中</option><option value="2">精简</option></select></label><label>显示帧率<input type="checkbox" id="pfps"></label><label>命中标记与连击<input type="checkbox" id="pfeedback"></label></section><section><h3>快捷键</h3><div class="bindGrid">'+
+  '<label>全部静音<input type="checkbox" id="pmute"></label><h3>操作与画面</h3><label>操作模式<select id="pcontrol"><option value="moba">MOBA（右键移动 + QWER 技能）</option><option value="wasd">动作（WASD 移动 + 1234 技能）</option></select></label><label>3D 分辨率<select id="pquality"><option value="auto">自动</option><option value="full">高 · 100%</option><option value="mid">中 · 85%</option><option value="low">低 · 70%</option></select></label><label>装饰粒子<select id="particles"><option value="0">丰富</option><option value="1">适中</option><option value="2">精简</option></select></label><label>显示帧率<input type="checkbox" id="pfps"></label><label>命中标记与连击<input type="checkbox" id="pfeedback"></label></section><section><h3>快捷键（MOBA 模式）</h3><div class="bindGrid">'+
   Object.entries(controls).map(([id,name])=>'<button data-bind="'+id+'">'+name+'<b>'+displayKey(id)+'</b></button>').join('')+
   '</div><p id="bindNote">点击操作后按字母或空格，重复键自动互换。</p></section></div><footer class="prefFoot"><span id="prefNote">此设备自动保存 · 联机战斗不会暂停</span><button id="prefReset">恢复默认</button></footer>'
   for(const k of Object.keys(sliders) as (keyof typeof sliders)[]){
@@ -37,10 +37,11 @@ export function settings(reset:()=>void,apply:()=>void){
    const input=$(k==='muted'?'#pmute':'#p'+k) as HTMLInputElement
    input.checked=prefs[k];input.onchange=()=>{prefs[k]=input.checked;commit()}
   }
-  const q=$('#pquality') as HTMLSelectElement,n=$('#particles') as HTMLSelectElement
-  q.value=prefs.quality;n.value=String(prefs.particles)
+  const q=$('#pquality') as HTMLSelectElement,n=$('#particles') as HTMLSelectElement,cm=$('#pcontrol') as HTMLSelectElement
+  q.value=prefs.quality;n.value=String(prefs.particles);cm.value=prefs.controlMode
   q.onchange=()=>{prefs.quality=q.value;commit()}
   n.onchange=()=>{prefs.particles=Number(n.value);commit()}
+  cm.onchange=()=>{prefs.controlMode=cm.value==='wasd'?'wasd':'moba';commit()}
   $('#prefClose').onclick=()=>box.close()
   $('#prefReset').onclick=()=>{Object.assign(prefs,structuredClone(defaults));draw();commit()}
   for(const b of box.querySelectorAll<HTMLButtonElement>('[data-bind]'))b.onclick=()=>{

@@ -7,6 +7,9 @@ import { jobs, roles, type Role } from '../roles.ts'
 import { expedition } from '../balance.ts'
 import { lifetime } from '../journal.ts'
 import { calculateRunXp, levelFromXp } from '../progression.ts'
+import type { Item } from '../gear.ts'
+const MAX_STASH = 40
+const SALVAGE_XP = [15, 35, 80, 180]
 
 const PORT_PARTITION = 443
 const policy = { characters: 4, sessionDays: 7, history: records.recent, minPassword: 8, maxPassword: 128 }
@@ -120,6 +123,7 @@ export class HallDO extends DurableObject<Env> {
    this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_profiles (uid INTEGER PRIMARY KEY, last_role TEXT, last_mode TEXT, last_branch INTEGER DEFAULT 0, prefs TEXT, kits TEXT, updated INTEGER)'),
    this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_room_meta (code TEXT PRIMARY KEY, branch INTEGER DEFAULT 0, solo INTEGER DEFAULT 0, job TEXT)'),
    this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_progression (uid INTEGER PRIMARY KEY, xp INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL)'),
+   this.env.DB.prepare('CREATE TABLE IF NOT EXISTS spell_stash (uid INTEGER PRIMARY KEY, items TEXT NOT NULL, worn TEXT NOT NULL, updated INTEGER NOT NULL)'),
    this.env.DB.prepare('DELETE FROM spell_sessions WHERE expires <= ?').bind(Date.now()),
    this.env.DB.prepare('DELETE FROM spell_members WHERE code IN (SELECT code FROM spell_rooms WHERE port = ? AND created < ?)').bind(PORT_PARTITION, Date.now() - lifetime),
    this.env.DB.prepare('DELETE FROM spell_rooms WHERE port = ? AND code NOT IN (SELECT code FROM spell_members)').bind(PORT_PARTITION),
@@ -308,6 +312,67 @@ export class HallDO extends DurableObject<Env> {
   return rows[0]
  }
 
+ private async loadStash(uid: number): Promise<{ items: Item[]; worn: number[] }> {
+  const rows = await this.qAll<{ items: string; worn: string }>('SELECT items, worn FROM spell_stash WHERE uid = ?', uid)
+  if (!rows.length) return { items: [], worn: [0, 0, 0, 0, 0, 0] }
+  let items: Item[] = []
+  let worn: number[] = [0, 0, 0, 0, 0, 0]
+  try {
+   const parsed = JSON.parse(rows[0].items)
+   if (Array.isArray(parsed)) items = parsed
+  } catch {}
+  try {
+   const parsed = JSON.parse(rows[0].worn)
+   if (Array.isArray(parsed) && parsed.length === 6) worn = parsed.map(Number)
+  } catch {}
+  return { items, worn }
+ }
+
+ private async saveStash(uid: number, items: Item[], worn: number[]) {
+  await this.qRun(
+   'INSERT OR REPLACE INTO spell_stash (uid, items, worn, updated) VALUES (?, ?, ?, ?)',
+   uid,
+   JSON.stringify(items),
+   JSON.stringify(worn),
+   Date.now()
+  )
+ }
+
+ private mergeExtracted(stash: { items: Item[]; worn: number[] }, extracted: Item[]): number {
+  if (!extracted.length) return 0
+  let maxUid = stash.items.reduce((m, x) => Math.max(m, Number(x.uid || 0)), 0)
+  const added: Item[] = []
+  for (const raw of extracted) {
+   if (!raw || !Number.isInteger(raw.slot) || raw.slot < 0 || raw.slot >= 6) continue
+   added.push({
+    uid: ++maxUid,
+    slot: raw.slot,
+    tier: Math.max(0, Math.min(3, Math.floor(Number(raw.tier || 0)))),
+    set: Math.max(0, Math.floor(Number(raw.set || 0))),
+    mods: Array.isArray(raw.mods) ? raw.mods : [],
+    ice: !!raw.ice,
+    locked: !!raw.locked,
+    fresh: true
+   })
+  }
+  const combined = [...stash.items, ...added]
+  if (combined.length > MAX_STASH) {
+   const wornSet = new Set(stash.worn.filter(Boolean))
+   combined.sort((a, b) => {
+    const aw = wornSet.has(a.uid) ? 1 : 0, bw = wornSet.has(b.uid) ? 1 : 0
+    if (aw !== bw) return bw - aw
+    const al = a.locked ? 1 : 0, bl = b.locked ? 1 : 0
+    if (al !== bl) return bl - al
+    if (a.tier !== b.tier) return b.tier - a.tier
+    return b.uid - a.uid
+   })
+   stash.items = combined.slice(0, MAX_STASH)
+  } else {
+   stash.items = combined
+  }
+  return added.length
+ }
+
  private async getMember(uid: number): Promise<AccountSeat | undefined> {
   const rows = await this.qAll<AccountSeat & { xp?: number }>(
    `SELECT m.uid, m.cid, m.code, m.ready, m.ticket, m.entered,
@@ -329,7 +394,11 @@ export class HallDO extends DurableObject<Env> {
   const row = rows[0]
   if (!row) return undefined
   const level = levelFromXp(Number(row.xp || 0)).level
-  return { ...row, level }
+  const stash = await this.loadStash(uid)
+  const starterGear = stash.worn
+   .map(u => stash.items.find(x => x.uid === u))
+   .filter((x): x is Item => !!x)
+  return { ...row, level, starterGear }
  }
 
  private async bestFor(uid: number) {
@@ -425,6 +494,14 @@ export class HallDO extends DurableObject<Env> {
        newLevel: after.level,
        progression: after
       })
+     }
+     if (item.extractedItems?.length) {
+      const stash = await this.loadStash(item.uid)
+      const count = this.mergeExtracted(stash, item.extractedItems)
+      if (count > 0) {
+       await this.saveStash(item.uid, stash.items, stash.worn)
+       this.emitToUser(item.uid, 'lootExtracted', { count, total: stash.items.length })
+      }
      }
     }
     if (item.detail) {
@@ -583,7 +660,7 @@ export class HallDO extends DurableObject<Env> {
 
    if (op === 'state') {
     await this.sweepOfflineHosts()
-    const [m, chars, rooms, history, statsRows, friends, profileRows, progRows] = await Promise.all([
+    const [m, chars, rooms, history, statsRows, friends, profileRows, progRows, stash] = await Promise.all([
      this.getMember(id),
      this.qAll('SELECT id, name, job FROM spell_characters WHERE uid = ?', id),
      this.qAll(
@@ -629,7 +706,8 @@ export class HallDO extends DurableObject<Env> {
       'SELECT last_role, last_mode, last_branch, prefs, kits, updated FROM spell_profiles WHERE uid = ?',
       id
      ),
-     this.qAll<{ xp: number }>('SELECT xp FROM spell_progression WHERE uid = ?', id)
+     this.qAll<{ xp: number }>('SELECT xp FROM spell_progression WHERE uid = ?', id),
+     this.loadStash(id)
     ])
     const profile = profileRows[0] || null
     const progression = levelFromXp(Number(progRows[0]?.xp || 0))
@@ -680,8 +758,47 @@ export class HallDO extends DurableObject<Env> {
      stats,
      friends,
      profile,
-     progression
+     progression,
+     stash
     })
+   }
+
+   if (op === 'stash') {
+    const stash = await this.loadStash(id)
+    const uidItem = Number(a.uid)
+    const act = String(a.action || '')
+    const item = stash.items.find(x => x.uid === uidItem)
+    check(item, '未找到该装备')
+    if (act === 'wear') {
+     item.fresh = false
+     stash.worn[item.slot] = item.uid
+     await this.saveStash(id, stash.items, stash.worn)
+     return reply({ ok: true, stash })
+    }
+    if (act === 'remove') {
+     if (stash.worn[item.slot] === item.uid) stash.worn[item.slot] = 0
+     await this.saveStash(id, stash.items, stash.worn)
+     return reply({ ok: true, stash })
+    }
+    if (act === 'lock') {
+     item.locked = !item.locked
+     item.fresh = false
+     await this.saveStash(id, stash.items, stash.worn)
+     return reply({ ok: true, stash })
+    }
+    if (act === 'salvage') {
+     check(stash.worn[item.slot] !== item.uid, '请先卸下装备再分解')
+     check(!item.locked, '已锁定的装备无法分解')
+     stash.items = stash.items.filter(x => x.uid !== item.uid)
+     await this.saveStash(id, stash.items, stash.worn)
+     const xpGained = SALVAGE_XP[item.tier] || 15
+     const curRows = await this.qAll<{ xp: number }>('SELECT xp FROM spell_progression WHERE uid = ?', id)
+     const oldXp = Number(curRows[0]?.xp || 0)
+     const newXp = oldXp + xpGained
+     await this.qRun('INSERT OR REPLACE INTO spell_progression (uid, xp, updated) VALUES (?, ?, ?)', id, newXp, Date.now())
+     return reply({ ok: true, stash, xpGained, progression: levelFromXp(newXp) })
+    }
+    check(false, '未知装备操作')
    }
 
    if (op === 'saveProfile') {

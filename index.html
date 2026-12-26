@@ -26,9 +26,9 @@
  <div id="runHud" hidden><div id="objective"></div><div id="locality"></div><div id="talents"></div><div id="meter"></div><div id="gauge"><i></i></div><div id="buffs"></div><div id="tally"></div></div>
  <div id="proclamation" hidden></div>
  <div id="bossHud" hidden><strong></strong><div><i></i></div><small></small></div>
- <button id="formulaBar"><b>B　拼装</b><span id="formula"></span><b>E</b><span id="charge"></span><em id="window"></em></button><div id="bar"><div id="barrier" hidden><i></i><b></b></div>
+ <button id="formulaBar"><b>B　拼装</b><span id="formula"></span><b>D</b><span id="charge"></span><em id="window"></em></button><div id="bar"><div id="barrier" hidden><i></i><b></b></div>
  <div class="orb" id="health"><div></div><span>100</span><small>生命</small></div>
- <div id="spells"><div id="active"></div><div id="rack"><div id="slots"></div><button id="power" aria-label="职业技能"><i></i><b>Q</b><span></span></button></div><div id="evade"><i></i><span></span></div></div>
+ <div id="spells"><div id="active"></div><div id="rack"><div id="slots"></div><div id="qwerBar" aria-label="职业技能"></div></div><div id="evade"><i></i><span></span></div></div>
  <div class="orb" id="mana"><div></div><span>100</span><small>魔力</small></div>
  </div>
  <section id="party" hidden aria-label="团队状态"></section>
@@ -46,7 +46,7 @@
   <div id="talent"><strong></strong><span></span></div>
   <div id="branches"></div><p id="hint"></p>
   <button id="go"><span>开始试炼</span></button>
-  <div class="actions"><button id="prepare">B　法术拼装</button><i></i><button id="preview">角色预览</button><i></i><button id="copy"><svg><use href="#link"/></svg>邀请队友</button><i></i><button id="guide"><svg><use href="#book"/></svg>操作指南</button></div>
+  <div class="actions"><button id="openStash">C　装备库</button><i></i><button id="prepare">B　法术拼装</button><i></i><button id="preview">角色预览</button><i></i><button id="copy"><svg><use href="#link"/></svg>邀请队友</button><i></i><button id="guide"><svg><use href="#book"/></svg>操作指南</button></div>
  </section>
  <button id="continueRun" hidden>继续对局</button><div id="seedBox"><label for="seed">地图种子</label><input id="seed" placeholder="留空随机生成" autocomplete="off"></div><button id="mode"></button><footer><span><b>◆</b> 灰烬圣堂　·　堕落守门人</span><span>V 0.9.1</span></footer>
 </main>
@@ -75,7 +75,7 @@
 <dialog><form method="dialog">
  <button aria-label="关闭" id="close">×</button>
  <h2>操作指南</h2><p>第一章按 Tab 查看路线。四场主线战斗后选牌，额外战斗只给战利品。全队各投一票，最高票平局时随机抽取。红色扇形亮起时，离开攻击范围或闪避。</p>
- <dl><dt>团队协作</dt><dd>G 标记鼠标位置。靠近倒地队友，按住 R 救援 3 秒。移动、攻击、施法、受伤或松手会中断。每人每个战斗房间可被救一次，恢复 35% 生命并获得 2 秒保护。</dd><dt>断线重返</dt><dd>意外断线保留 90 秒。刷新原标签页后点「重返小队」。直接退出会放弃角色。服务重启后会尝试恢复最近存档。</dd><dt>场景互动</dt><dd>靠近后按 F 破坏物件、启动符文石或领取西北密室宝藏。</dd><dt>移动</dt><dd>W A S D　或　鼠标右键</dd><dt>步行</dt><dd>按住 Shift 移动</dd><dt>瞄准攻击</dt><dd>鼠标左键 · 按住连发</dd><dt>闪避</dt><dd>空格 · 冷却 2 秒</dd><dt>切换攻击</dt><dd>数字 1 – 3，法师可选 1 – 6</dd><dt>职业技能</dt><dd>按 Q 或点击技能栏右侧图标</dd><dt>装备与属性</dt><dd>C 查看、穿戴、替换或出售。战斗不会暂停。</dd><dt>法术拼装</dt><dd>B 拼装 · 鼠标瞄准，E 施放</dd><dt>三维镜头</dt><dd>鼠标滚轮缩放</dd><dt>探索地图</dt><dd>M　显示或收起</dd><dt>关闭指南</dt><dd>Esc</dd></dl>
+ <dl><dt>团队协作</dt><dd>G 标记鼠标位置。靠近倒地队友，按住 F 救援 3 秒。移动、攻击、施法、受伤或松手会中断。每人每个战斗房间可被救一次，恢复 35% 生命并获得 2 秒保护。</dd><dt>断线重返</dt><dd>意外断线保留 90 秒（单人自动保档 24 小时）。刷新或重登后点「继续对局」。直接退出会放弃角色。</dd><dt>场景互动</dt><dd>靠近后按 F 破坏物件、启动符文石或领取西北密室宝藏。</dd><dt>移动</dt><dd>MOBA 模式：鼠标右键移动 · 可在设置切回 WASD 移动</dd><dt>步行</dt><dd>按住 Shift 移动</dd><dt>瞄准普攻</dt><dd>鼠标左键 · 按住连发</dd><dt>职业技能</dt><dd>Q / W / E 常规技能 · R 终极技能（大招）</dd><dt>闪避</dt><dd>空格 · 冷却 2 秒</dd><dt>法术拼装</dt><dd>B 拼装 · 鼠标瞄准，D 施放</dd><dt>装备与属性</dt><dd>C 查看、穿戴、替换或出售；副本刷到的装备结算后自动带回首页装备库。</dd><dt>三维镜头</dt><dd>鼠标滚轮缩放</dd><dt>探索地图</dt><dd>M　显示或收起</dd><dt>关闭指南</dt><dd>Esc</dd></dl>
  <p>第一章从职业基础符文起步，掉落自动进入个人背包。清场后选一枚免费符文，按 B 购买、合成或换装。同名符文自动使用最高品质，本局结束后清空。无尽试炼可自由拼装。</p><p>机关红圈倒计时后触发。火焰融化冰面，冰霜封住火口，雷电穿过水面时传导。靠近木桶、残柱、宝箱、书架或暗墙按 F，也可用攻击破坏。蓝绿色符文石打开西北密室，每人可单独领一次宝藏。</p><p id="pathGuide"></p><p id="jobGuide"></p>
  <p>直击基础暴击率为 18%，实际暴击率见 C 面板，造成 1.75 倍直击伤害，可打断普通敌人蓄力。法师的 4、6 号法术留下火场，持续 2.4 秒。队友共享视野。第一章护盾最多为生命上限的 30%，减伤最多 80%。守门人免疫硬控，冻结改为施加霜印，使非灼烧伤害提高 25%。</p>
  <p>第一章中靠近红球恢复 9 生命，蓝球补充 20 魔力。所有掉落仅本人可见和获取。紫晶给本人 3 金币和 7 秒护盾。清场自动收取本人的金币和紫晶。选牌时可花 8 金币恢复 22 生命，每间一次。</p>
@@ -114,6 +114,13 @@
  <div id="road"></div><div id="tieNote"></div><p id="routeNote"></p>
  <div id="routeChoices"></div>
  <footer>地图种子　<button id="seedValue" title="点击复制"></button></footer>
+</dialog>
+<dialog id="stashDialog" aria-label="首页装备库">
+ <header><b>装备库 · 副本带出与穿戴</b><span id="stashSummary"></span><button id="stashClose" aria-label="关闭装备库">×</button></header>
+ <div id="stashStats"></div>
+ <section id="stashBody"><div><h3>已穿戴（进副本自动生效）</h3><div id="stashWorn"></div><h3 id="stashBagTitle">副本带出背包</h3><div id="stashPack"></div></div>
+ <aside><div id="stashInspect"></div><div id="stashSets"></div></aside></section>
+ <div id="stashTip" role="status"></div>
 </dialog>
 <dialog id="shelfRuns"><form method="dialog"><button id="closeRuns" aria-label="关闭存档">×</button><h2>继续对局</h2><p>选择当前浏览器保存的未结束对局。在线小队的席位只保留 90 秒，整队暂停最长保留 24 小时。</p><section id="runList"></section></form></dialog>
 <div id="saveMessage" role="status" hidden></div>

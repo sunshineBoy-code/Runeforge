@@ -15,6 +15,7 @@ import * as R from './runes.ts'
 import * as C from './chapter.ts'
 import {jobs,slash,type Role} from './roles.ts'
 import {metaBonus} from './progression.ts'
+import {skillState,tickSkills,marksmanBonusAttackSpeed,marksmanBonusCrit,skillMoveBonus,onMarksmanHit,type SkillZone} from './skills.ts'
 import {clearPosts,obstacles,toward} from './layout.ts'
 export type Point={x:number,y:number}
 export const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y)
@@ -31,12 +32,12 @@ export function player(role:Role="mage",path=-1,metaLevel=1){
  const gs=G.gearState()
  const maxHp=jobs[role].hp+mb.hp
  const maxMp=100+mb.mp
- return {cold:0,revived:0,rescues:0,saving:'',aidTicks:0,aidHp:0,nextPing:0,ping:undefined as (Point&{until:number})|undefined,envNext:0,claimed:false,receipt:'',stopResult:'',orders:[] as number[],...gs,maxMp,...g,coins:g.coins+(path>=0?mb.coins:0),...Forge.loadout(role,path>=0),metaLevel,x:900,y:650,slot:0,speed:0,vx:0,vy:0,focus:false,role,hp:maxHp,maxHp,skill:0,guard:0,aid:0,request:false,mp:maxMp,cd:0,inv:0,dash:0,dx:0,dy:0,fire:0,fireTotal:10,poseTicks:0,poseAim:0,raising:false,kills:0,stride:0,tap:undefined as {a:number,b:number,t:number}|undefined,hurt:0,aim:0,buffer:0,
+ return {cold:0,revived:0,rescues:0,saving:'',aidTicks:0,aidHp:0,nextPing:0,ping:undefined as (Point&{until:number})|undefined,envNext:0,claimed:false,receipt:'',stopResult:'',orders:[] as number[],...gs,maxMp,...g,coins:g.coins+(path>=0?mb.coins:0),...Forge.loadout(role,path>=0),...skillState(),metaLevel,x:900,y:650,slot:0,speed:0,vx:0,vy:0,focus:false,role,hp:maxHp,maxHp,skill:0,guard:0,aid:0,request:false,mp:maxMp,cd:0,inv:0,dash:0,dx:0,dy:0,fire:0,fireTotal:10,poseTicks:0,poseAim:0,raising:false,kills:0,stride:0,tap:undefined as {a:number,b:number,t:number}|undefined,hurt:0,aim:0,buffer:0,
  input:{x:0,y:0,a:0,cast:false,roll:false,walk:false,b:0}}
 }
 export type Hero=ReturnType<typeof player>
 export type Bolt=Point & {crystal?:boolean,uid:number,id:string,a:number,t:number,d:number,mods:string,b:number,role:Role,power:number,round:{i:number,targets:number[],splash:number[]},pass?:number}
-export type Mob=Point & AI.Brain & {iceMarks?:Record<string,{n:number,t:number}>,riposte?:Point,squadMiss?:boolean,species?:number,shift?:number,flash?:number,affix?:C.Affix,called?:number,shielded?:boolean,minion?:boolean,kind?:'bulwark'|'caller'|'hound'|'elite'|'boss'|'hex'|'ghoul',maxHp?:number,chain?:number,immunity?:number,frost?:number,zoneSlow?:number,erode?:number,throneAttack?:number,combo?:number,crown?:number,throne?:number,marks?:Record<string,{n:number,t:number}>,hp:number,s:number,uid?:number,a?:number,charge?:number,cool?:number,hit?:number,kx?:number,ky?:number,burnCD?:number,stagger?:boolean,slow?:number,ice?:number,target?:string,taunt?:number}
+export type Mob=Point & AI.Brain & {hunterMark?:number,iceMarks?:Record<string,{n:number,t:number}>,riposte?:Point,squadMiss?:boolean,species?:number,shift?:number,flash?:number,affix?:C.Affix,called?:number,shielded?:boolean,minion?:boolean,kind?:'bulwark'|'caller'|'hound'|'elite'|'boss'|'hex'|'ghoul',maxHp?:number,chain?:number,immunity?:number,frost?:number,zoneSlow?:number,erode?:number,throneAttack?:number,combo?:number,crown?:number,throne?:number,marks?:Record<string,{n:number,t:number}>,hp:number,s:number,uid?:number,a?:number,charge?:number,cool?:number,hit?:number,kx?:number,ky?:number,burnCD?:number,stagger?:boolean,slow?:number,ice?:number,target?:string,taunt?:number}
 export type Effect=Point & {n:number,t:number,r:number,direct?:boolean,crit?:boolean,burn?:boolean,facing?:number,role?:Role,amount?:number,variant?:number,kind:'skill'|'heal'|'slash'|'strike'|'kill'|'blast'|'swipe'|'dash'|'cast'|'hurt',a:number,uid:number,id:string,tint?:number,deadKind?:Mob['kind']}
 export const angle=(a:Point,b:Point)=>Math.atan2(b.y-a.y,b.x-a.x)
 const bound=(x:number,max:number)=>Math.max(35,Math.min(max-35,x))
@@ -58,13 +59,14 @@ export class World{
  roomTime=0
  danger:C.Hazard[]=[]
  fields:R.Field[]=[]
+ zones:SkillZone[]=[]
  delayed:R.Delay[]=[]
  people:Record<string,ReturnType<typeof player>>={}
  mobs:Mob[]=[]
  shots:Bolt[]=[]
  fires:Fire[]=[]
  fx:Effect[]=[]
- rollCrit(p?:Hero){return Math.random()<(p?G.stats(p).crit/100:critChance)}
+ rollCrit(p?:Hero){return Math.random()<(p?(G.stats(p).crit+marksmanBonusCrit(p))/100:critChance)}
  ticks=0
  seq=0
  nextWave=0
@@ -79,7 +81,8 @@ export class World{
   const build=p&&m.ice?G.stats(p):undefined
   if(build?.relic[0])p.legendHits++
   const bonusIce=build?((build.relic[0]?20:0)+(build.count[5]>=2?10:0)+(p.socketed?.includes(1)?10:0)):0
-  const strike=this.hit(m,n*(1+bonusIce/100)*(crit?critScale:1)*(bonus?1.2:1)*(p?G.directFactor(p,fire,ice):1),id,a,crit,false,false,0,field)
+  const hunterBonus=p?.role==='control'&&m.hunterMark&&m.hunterMark>0?1.25:1
+  const strike=this.hit(m,n*(1+bonusIce/100)*(crit?critScale:1)*(bonus?1.2:1)*hunterBonus*(p?G.directFactor(p,fire,ice):1),id,a,crit,false,false,0,field)
   if(strike&&strike.n>0)strike.direct=true
   const killedByDirect=m.hp<=0
   if(p&&strike&&strike.n>0)G.iceStrike(this,p,id,m,n,fire)
@@ -208,8 +211,15 @@ export class World{
   const soloSupport=this.room&&(p.role==='control'||p.role==='healer')&&Object.keys(this.people).length===1
   const base=p.role==='mage'?25:p.role==='control'?(this.room&&p.path===6?28:23):(this.room&&p.path===4?25:21)
   const dmg=base*(soloSupport?1.2:1)
+  p.shotCount=(p.shotCount||0)+1
+  const fourthPiercing=p.role==='control'&&p.shotCount%4===0
   for(const offset of multi?[-.28,0,.28]:[0])
-   this.shots.push({uid:++this.seq,x:p.x,y:p.y,a:a+offset,id,mods,b,t:42,d:multi?dmg*(this.room&&b===5?.42:.65):dmg,role:p.role,power,round})
+   this.shots.push({uid:++this.seq,x:p.x,y:p.y,a:a+offset,id,mods,b,t:42,d:(multi?dmg*(this.room&&b===5?.42:.65):dmg)*(fourthPiercing?1.35:1),role:p.role,power,round})
+  if(p.role==='control'&&p.ult>0){
+   for(const off of [-0.22,0.22]){
+    this.shots.push({uid:++this.seq,x:p.x,y:p.y,a:a+off,id,mods:'追踪',b:2,t:36,d:dmg*0.6,role:'control',power:0,round})
+   }
+  }
  }
  spawn(living:Hero[]){
   const wave=this.ticks===0?4:Math.min(4,2+Math.floor(this.ticks/1500))
@@ -274,7 +284,7 @@ export class World{
     move(p,p.dx*d,p.dy*d,this);p.dash--
     if(p.trail&&p.trail.until-this.ticks>G.iceCfg.trail-10)G.ring(this,p,id,60)
    }else{
-    const bonus=G.stats(p,this.people).move/100
+    const bonus=(G.stats(p,this.people).move+skillMoveBonus(p))/100
     const speed=(i.walk?112:246)*Math.max(1-winter.slow,(p.fire>7?.8:1)*(1-(p.cold||0)*winter.slow/winter.cold))*(1+bonus)
     const gx=l?speed*i.x/l:0,gy=l?speed*i.y/l:0
     const ax=gx-p.vx,ay=gy-p.vy
@@ -291,10 +301,12 @@ export class World{
    p.aim=p.fire>5?p.aim:i.cast?i.a:l?Math.atan2(i.y,i.x):i.a
    if((i.cast||p.tap)&&!p.fire&&p.mp>=8&&!p.dash&&p.cd<=Math.max(0,p.dashTotal-dashSteps.length)){
     const {a,b}=p.tap??i
-    p.fire=p.fireTotal=G.cooldown(10,100-10000/(100+G.stats(p).attack));p.mp-=8;p.tap=undefined;p.aim=a
+    const totalAtkSpeed=G.stats(p).attack+marksmanBonusAttackSpeed(p)
+    p.fire=p.fireTotal=G.cooldown(10,100-10000/(100+totalAtkSpeed));p.mp-=8;p.tap=undefined;p.aim=a
     this.attack(p,id,a,b)
    }
   }
+  tickSkills(this)
   for(const m of this.mobs){
    m.zoneSlow=0
    for(const [id,mark] of Object.entries(m.marks||{}))if(!--mark.t)delete m.marks![id]
@@ -336,7 +348,7 @@ export class World{
     this.direct(m,b.d,b.id,b.a,this.rollCrit(this.people[b.id]),b.role==='mage',b.role==='control',R.laysField(this.people[b.id],m,b.b))
     R.onImpact(this,m,b)
     if(b.pass!==undefined)b.t=remaining
-    if(b.role==='control')m.slow=54
+    if(b.role==='control'){m.slow=54;onMarksmanHit(this,this.people[b.id],m)}
     const caster=this.people[b.id]
     if(b.role==='healer'&&caster?.hp&&!caster.aid){
      const target=R.weakest(this,caster,has(caster,'明灯')?440:320,caster.path===4)

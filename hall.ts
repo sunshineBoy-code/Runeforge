@@ -9,6 +9,8 @@ import {jobs,roles,type Role} from './roles.ts'
 import {expedition} from './balance.ts'
 import {lifetime} from './journal.ts'
 import {calculateRunXp,levelFromXp} from './progression.ts'
+import type {Item} from './gear.ts'
+const MAX_STASH=40,SALVAGE_XP=[15,35,80,180]
 const derive=promisify(scrypt)
 const hash=(v:string)=>createHash('sha256').update(v).digest('hex')
 const policy={characters:4,sessionDays:7,history:records.recent,minPassword:8,maxPassword:128}
@@ -38,7 +40,8 @@ export async function hall(io:Server,pool:Pool,port:number){
  'friends(sender INT,recipient INT,accepted INT DEFAULT 0,PRIMARY KEY(sender,recipient))',
  'profiles(uid INT PRIMARY KEY,last_role VARCHAR(16),last_mode VARCHAR(12),last_branch INT DEFAULT 0,prefs MEDIUMTEXT,kits TEXT,updated BIGINT)',
  'room_meta(code CHAR(32) PRIMARY KEY,branch INT DEFAULT 0,solo INT DEFAULT 0,job VARCHAR(16))',
- 'progression(uid INT PRIMARY KEY,xp BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL)'
+ 'progression(uid INT PRIMARY KEY,xp BIGINT NOT NULL DEFAULT 0,updated BIGINT NOT NULL)',
+ 'stash(uid INT PRIMARY KEY,items MEDIUMTEXT NOT NULL,worn VARCHAR(128) NOT NULL,updated BIGINT NOT NULL)'
  ])await query('CREATE TABLE IF NOT EXISTS spell_'+schema+' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4')
  const user=async(token:string)=>typeof token==='string'&&(await query('SELECT id,nick FROM spell_sessions JOIN spell_users ON uid=id WHERE token=? AND expires>?',hash(token),Date.now()))[0]
 const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
@@ -48,9 +51,37 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
       MAX(kills) kills,MAX(detail->>'$.damage'+0) damage,MAX(detail->>'$.healed'+0) healed,MAX(detail->>'$.rescues'+0) rescues`+base+' WHERE valid=1 AND uid=?',id)
   return best
  }
+ async function loadStash(uid:number):Promise<{items:Item[],worn:number[]}>{
+  const [r]=await query('SELECT items,worn FROM spell_stash WHERE uid=?',uid)
+  if(!r)return {items:[],worn:[0,0,0,0,0,0]}
+  let items:Item[]=[],worn=[0,0,0,0,0,0]
+  try{const p=JSON.parse(r.items);if(Array.isArray(p))items=p}catch{}
+  try{const p=JSON.parse(r.worn);if(Array.isArray(p)&&p.length===6)worn=p.map(Number)}catch{}
+  return {items,worn}
+ }
+ const saveStash=(uid:number,items:Item[],worn:number[])=>query('REPLACE INTO spell_stash(uid,items,worn,updated) VALUES(?,?,?,?)',uid,JSON.stringify(items),JSON.stringify(worn),Date.now())
+ function mergeExtracted(stash:{items:Item[],worn:number[]},extracted:Item[]){
+  if(!extracted?.length)return 0
+  let maxUid=stash.items.reduce((m,x)=>Math.max(m,Number(x.uid||0)),0)
+  const added:Item[]=[]
+  for(const raw of extracted){
+   if(!raw||!Number.isInteger(raw.slot)||raw.slot<0||raw.slot>=6)continue
+   added.push({uid:++maxUid,slot:raw.slot,tier:Math.max(0,Math.min(3,Math.floor(Number(raw.tier||0)))),set:Math.max(0,Math.floor(Number(raw.set||0))),mods:Array.isArray(raw.mods)?raw.mods:[],ice:!!raw.ice,locked:!!raw.locked,fresh:true})
+  }
+  const all=[...stash.items,...added]
+  if(all.length>MAX_STASH){
+   const ws=new Set(stash.worn.filter(Boolean))
+   all.sort((a,b)=>(ws.has(b.uid)?1:0)-(ws.has(a.uid)?1:0)||(b.locked?1:0)-(a.locked?1:0)||b.tier-a.tier||b.uid-a.uid)
+   stash.items=all.slice(0,MAX_STASH)
+  }else stash.items=all
+  return added.length
+ }
  const member=async(uid:number)=>{
   const row=(await query('SELECT m.*,r.host,r.started,r.seed,l.title,md.mode,COALESCE(rm.job,c.job) job,c.name,COALESCE(rm.branch,0) branch,COALESCE(rm.solo,0) solo,COALESCE(pr.xp,0) xp FROM spell_members m JOIN spell_rooms r USING(code) LEFT JOIN spell_locks l USING(code) LEFT JOIN spell_modes md USING(code) LEFT JOIN spell_room_meta rm USING(code) LEFT JOIN spell_progression pr ON m.uid=pr.uid JOIN spell_characters c ON cid=c.id WHERE m.uid=? AND r.port=?',uid,port))[0]
-  return row?{...row,level:levelFromXp(Number(row.xp||0)).level}:undefined
+  if(!row)return undefined
+  const stash=await loadStash(uid)
+  const starterGear=stash.worn.map(u=>stash.items.find(x=>x.uid===u)).filter((x):x is Item=>!!x)
+  return {...row,level:levelFromXp(Number(row.xp||0)).level,starterGear}
  }
  let tail=Promise.resolve()
  function serial<T>(fn:()=>Promise<T>){const next=tail.then(fn);tail=next.then(()=>{},()=>{});return next}
@@ -140,7 +171,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
    }
    if(op==='state'){
     s.join('friend'+id)
-    const [m,chars,rooms,history,statsRows,friends,profileRows,progRows]=await Promise.all([
+    const [m,chars,rooms,history,statsRows,friends,profileRows,progRows,stash]=await Promise.all([
      member(id),
      query('SELECT id,name,job FROM spell_characters WHERE uid=?',id),
      query('SELECT code,nick,MAX(md.mode) mode,MAX(title) title,MAX(spell_locks.digest IS NOT NULL) locked,COUNT(*) AS size FROM spell_rooms LEFT JOIN spell_locks USING(code) LEFT JOIN spell_modes md USING(code) JOIN spell_members USING(code) JOIN spell_users ON host=id WHERE port=? AND started=0 GROUP BY code,nick',port),
@@ -148,7 +179,8 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
      query("SELECT SUM(seconds) AS duration,SUM(kills) AS kills,SUM(result='won') AS wins FROM spell_history WHERE uid=?",id),
      query('SELECT id,nick,login,accepted,sender FROM spell_friends JOIN spell_users ON id=IF(sender=?,recipient,sender) WHERE sender=? OR recipient=?',id,id,id),
      query('SELECT last_role,last_mode,last_branch,prefs,kits,updated FROM spell_profiles WHERE uid=?',id),
-     query('SELECT xp FROM spell_progression WHERE uid=?',id)
+     query('SELECT xp FROM spell_progression WHERE uid=?',id),
+     loadStash(id)
     ])
     const [stats]=statsRows,profile=profileRows[0]||null,progression=levelFromXp(Number(progRows[0]?.xp||0))
     const team=m?await query('SELECT m.uid,name,job,ready FROM spell_members m JOIN spell_characters ON cid=id WHERE code=?',m.code):[]
@@ -167,7 +199,27 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
     }
     const inv=invites.get(id)
     if(inv&&inv.until<=Date.now()){post(inv.code,'系统 · 邀请已过期');invites.delete(id)}
-    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends,profile,progression})
+    return reply({lines:m?logs.get(m.code)||[]:[],inv:invites.get(id),u,chars,rooms,team,m,history,stats,friends,profile,progression,stash})
+   }
+   if(op==='stash'){
+    const stash=await loadStash(id),uidItem=Number(a.uid),act=String(a.action||'')
+    const item=stash.items.find(x=>x.uid===uidItem)
+    if(!item)return reply({error:'未找到该装备'})
+    if(act==='wear'){item.fresh=false;stash.worn[item.slot]=item.uid;await saveStash(id,stash.items,stash.worn);return reply({ok:true,stash})}
+    if(act==='remove'){if(stash.worn[item.slot]===item.uid)stash.worn[item.slot]=0;await saveStash(id,stash.items,stash.worn);return reply({ok:true,stash})}
+    if(act==='lock'){item.locked=!item.locked;item.fresh=false;await saveStash(id,stash.items,stash.worn);return reply({ok:true,stash})}
+    if(act==='salvage'){
+     check(stash.worn[item.slot]!==item.uid,'请先卸下装备再分解')
+     check(!item.locked,'已锁定的装备无法分解')
+     stash.items=stash.items.filter(x=>x.uid!==item.uid)
+     await saveStash(id,stash.items,stash.worn)
+     const xpGained=SALVAGE_XP[item.tier]||15
+     const [cur]=await query('SELECT xp FROM spell_progression WHERE uid=?',id)
+     const newXp=Number(cur?.xp||0)+xpGained
+     await query('REPLACE INTO spell_progression(uid,xp,updated) VALUES(?,?,?)',id,newXp,Date.now())
+     return reply({ok:true,stash,xpGained,progression:levelFromXp(newXp)})
+    }
+    check(false,'未知装备操作')
    }
    if(op==='saveProfile'){
     const [cur]=await query('SELECT last_role,last_mode,last_branch,prefs,kits FROM spell_profiles WHERE uid=?',id)
@@ -301,7 +353,7 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
  const dir='saves/results-'+port
  mkdirSync(dir,{recursive:true})
  async function flush(file:string){
-  const {uid,code,result,kills,seconds,ended,detail}=JSON.parse(readFileSync(file,'utf8'))
+  const {uid,code,result,kills,seconds,ended,detail,extractedItems}=JSON.parse(readFileSync(file,'utf8'))
   const m=await member(uid)
   if(m&&m.code===code){
    const histRes=await query('INSERT IGNORE INTO spell_history VALUES(?,?,?,?,?,?,?)',uid,code,m.name,result,kills,seconds,ended)
@@ -313,6 +365,14 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
      await query('REPLACE INTO spell_progression(uid,xp,updated) VALUES(?,?,?)',uid,newXp,Date.now())
      const before=levelFromXp(oldXp),after=levelFromXp(newXp)
      io.of('/hall').to('friend'+uid).emit('xpGain',{gained,oldLevel:before.level,newLevel:after.level,progression:after})
+    }
+    if(extractedItems?.length){
+     const stash=await loadStash(uid)
+     const count=mergeExtracted(stash,extractedItems)
+     if(count>0){
+      await saveStash(uid,stash.items,stash.worn)
+      io.of('/hall').to('friend'+uid).emit('lootExtracted',{count,total:stash.items.length})
+     }
     }
    }
    if(detail){
@@ -341,10 +401,10 @@ const base=' FROM spell_records r JOIN spell_history h USING(uid,code) '
    return m?.started&&m.code===code?m:null
   },
   enter:(m:any)=>query('UPDATE spell_members SET entered=1 WHERE uid=? AND code=?',m.uid,m.code),
-  finish:(code:string,id:string,result:string,kills:number,seconds:number,detail?:Summary)=>serial(async()=>{
+  finish:(code:string,id:string,result:string,kills:number,seconds:number,detail?:Summary,extractedItems?:Item[])=>serial(async()=>{
    const uid=Number(id.slice(1)),file=dir+'/'+hash(code+id)+'.json'
    if(!readdirSync(dir).includes(file.split('/').pop()!)){
-    writeFileSync(file+'.tmp',JSON.stringify({uid,code,result,kills,seconds,detail,ended:Date.now()}))
+    writeFileSync(file+'.tmp',JSON.stringify({uid,code,result,kills,seconds,detail,extractedItems,ended:Date.now()}))
     renameSync(file+'.tmp',file)
    }
    await flush(file)

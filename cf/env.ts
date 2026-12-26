@@ -1,4 +1,5 @@
 import type { Summary } from '../records.ts'
+import type { Item } from '../gear.ts'
 import type { RoomDO } from './room-do.ts'
 import type { HallDO } from './hall-do.ts'
 
@@ -19,6 +20,7 @@ export interface AccountSeat {
  branch?: number
  solo?: number
  level?: number
+ starterGear?: Item[]
 }
 
 export interface PendingResult {
@@ -29,6 +31,7 @@ export interface PendingResult {
  kills: number
  seconds: number
  detail: Summary | null
+ extractedItems?: Item[]
  ended: number
 }
 

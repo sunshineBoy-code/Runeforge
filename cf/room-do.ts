@@ -10,13 +10,14 @@ import { cancel, feel, queueQ } from '../feel.ts'
 import { interact } from '../terrain.ts'
 import { cleanSeed, generate } from '../route.ts'
 import { visit, vote } from '../travel.ts'
-import { change } from '../gear.ts'
+import { change, equipStarterGear } from '../gear.ts'
 import { trade } from '../economy.ts'
 import { equip, magic, request as requestSpell } from '../forge.ts'
 import { pathOf } from '../paths.ts'
 import { reward } from '../chapter.ts'
 import { jobs, roleOf } from '../roles.ts'
 import { player, World } from '../world.ts'
+import { castSkill } from '../skills.ts'
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -110,9 +111,13 @@ export class RoomDO extends DurableObject<Env> {
      kills INTEGER NOT NULL,
      seconds INTEGER NOT NULL,
      detail TEXT,
+     extracted TEXT,
      ended INTEGER NOT NULL
     );
    `)
+   try {
+    this.ctx.storage.sql.exec('ALTER TABLE pending_results ADD COLUMN extracted TEXT')
+   } catch {}
   })
  }
 
@@ -206,11 +211,12 @@ export class RoomDO extends DurableObject<Env> {
   if (!Number.isInteger(uid) || uid <= 0) return
   const p = combined(w)[id]
   const detail = p ? capture(w, p) : null
+  const extractedItems = p ? p.locker.filter(x => !x.brought).map(x => ({ ...x, fresh: true, brought: false })) : []
   const key = sha256Hex(encoder.encode(room + id))
   const existing = this.ctx.storage.sql.exec<{ id: string }>('SELECT id FROM pending_results WHERE id = ?', key).toArray()
   if (!existing.length) {
    this.ctx.storage.sql.exec(
-    'INSERT INTO pending_results (id, uid, code, result, kills, seconds, detail, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO pending_results (id, uid, code, result, kills, seconds, detail, extracted, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     key,
     uid,
     room,
@@ -218,6 +224,7 @@ export class RoomDO extends DurableObject<Env> {
     p?.kills || 0,
     Math.floor(w.ticks / records.hz),
     detail ? JSON.stringify(detail) : null,
+    extractedItems.length ? JSON.stringify(extractedItems) : null,
     Date.now()
    )
   }
@@ -233,8 +240,9 @@ export class RoomDO extends DurableObject<Env> {
    kills: number
    seconds: number
    detail: string | null
+   extracted: string | null
    ended: number
-  }>('SELECT id, uid, code, result, kills, seconds, detail, ended FROM pending_results').toArray()
+  }>('SELECT id, uid, code, result, kills, seconds, detail, extracted, ended FROM pending_results').toArray()
   if (!rows.length) return
   const hall = this.hallStub()
   let failed = false
@@ -248,6 +256,7 @@ export class RoomDO extends DurableObject<Env> {
      kills: Number(r.kills),
      seconds: Number(r.seconds),
      detail: r.detail ? JSON.parse(String(r.detail)) : null,
+     extractedItems: r.extracted ? JSON.parse(String(r.extracted)) : [],
      ended: Number(r.ended)
     }
     await hall.finishResult(item)
@@ -634,6 +643,7 @@ export class RoomDO extends DurableObject<Env> {
      )!
      const role = roleOf(auth.role)
      w.people[id] = player(role, w.room ? pathOf(role, auth.branch) : -1, Number(account.level || 1))
+     if (account.starterGear?.length) equipStarterGear(w.people[id], account.starterGear)
      if (!w.room) equip(w, w.people[id], auth.kit)
      w.people[id].envNext = w.ticks + envCfg.minWarning
      w.people[id].slot = seat
@@ -799,6 +809,11 @@ export class RoomDO extends DurableObject<Env> {
     break
    case 'skill':
     if (queueQ(w, w.people[id])) resetAid(w.people[id])
+    break
+   case 'castSkill':
+    if (castSkill(w, w.people[id], id, Number(args[0]), Number(args[1]), Number(args[2]), Number(args[3]))) {
+     resetAid(w.people[id])
+    }
     break
    case 'cancel':
     cancel(w.people[id])

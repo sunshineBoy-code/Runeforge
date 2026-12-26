@@ -13,7 +13,7 @@ import {randomUUID} from 'node:crypto'
 import {generate,cleanSeed} from './route.ts'
 import {vote,visit} from './travel.ts'
 import {expedition} from './balance.ts'
-import {change} from './gear.ts'
+import {change,equipStarterGear} from './gear.ts'
 import {trade} from './economy.ts'
 import {equip,request,magic} from './forge.ts'
 import {pathOf} from './paths.ts'
@@ -24,6 +24,7 @@ import {Server} from 'socket.io'
 import {createServer as createHttps} from 'node:https'
 import {readFileSync,readFile} from 'node:fs'
 import {World,player} from './world.ts'
+import {castSkill} from './skills.ts'
 const http=createServer()
 const serve:import('node:http').RequestListener=(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff')
@@ -83,7 +84,8 @@ const lobby=journal instanceof MyJournal?await hall(io,journal.pool,port).catch(
 function finish(room:string,w:World,id:string,result:string){
  if(!room.startsWith('@')||!lobby)return
  const p=combined(w)[id]
- void lobby.finish(room,id,result,p?.kills||0,Math.floor(w.ticks/records.hz),p?capture(w,p):undefined).catch(e=>console.error('结算失败',dbError(e)))
+ const extractedItems=p?p.locker.filter(x=>!x.brought).map(x=>({...x,fresh:true,brought:false})):[]
+ void lobby.finish(room,id,result,p?.kills||0,Math.floor(w.ticks/records.hz),p?capture(w,p):undefined,extractedItems).catch(e=>console.error('结算失败',dbError(e)))
 }
 type State={saved:number,stamp:string,error:boolean,wait:number,expected:Set<string>,lastTry:number}
 const states=new WeakMap<World,State>()
@@ -185,6 +187,7 @@ io.on('connection',s=>{
  const seat=Array.from({length:expedition.party},(_,i)=>i).find(slot=>Object.values(combined(w)).every(p=>p.slot!==slot))!
  const role=roleOf(s.handshake.auth.role)
  w.people[id]=player(role,w.room?pathOf(role,s.handshake.auth.branch):-1,Number(account.level||1))
+ if(account.starterGear?.length)equipStarterGear(w.people[id],account.starterGear)
  if(!w.room)equip(w,w.people[id],s.handshake.auth.kit)
  w.people[id].envNext=w.ticks+env.minWarning
  w.people[id].slot=seat;w.people[id].x+= [0,52,-52,104][seat]
@@ -239,6 +242,7 @@ io.on('connection',s=>{
  s.on('spell',a=>{if(request(w,w.people[id],a))resetAid(w.people[id])})
  s.on('choice',(roomIndex,index)=>{reward(w,w.people[id],roomIndex,index);save(room,w)})
  s.on('skill',()=>{if(queueQ(w,w.people[id]))resetAid(w.people[id])})
+ s.on('castSkill',(slot:number,aim:number,tx?:number,ty?:number)=>{if(castSkill(w,w.people[id],id,Number(slot),Number(aim),tx,ty))resetAid(w.people[id])})
  s.on('cancel',()=>cancel(w.people[id]))
  s.on('role',(value)=>{
   if(account)return

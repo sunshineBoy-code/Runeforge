@@ -4,9 +4,9 @@ import {jobs,roles,type Role} from './roles.ts'
 import {shield,freeze} from './runes.ts'
 import {metaBonus} from './progression.ts'
 
-import {iceCfg,iceRunes,foes,limits,baseCrit,slots,values,main,resale,type Stat} from './balance.ts'
+import {iceCfg,iceRunes,foes,limits,baseCrit,slots,values,main,resale,sets,type Stat} from './balance.ts'
 export * from './balance.ts'
-export type Item={ice?:boolean,locked?:boolean,fresh?:boolean,uid:number,slot:number,tier:number,set:number,mods:Stat[]}
+export type Item={ice?:boolean,locked?:boolean,fresh?:boolean,brought?:boolean,uid:number,slot:number,tier:number,set:number,mods:Stat[]}
 export function gearState(){
  return {gems:[] as number[],socketed:[] as number[],iceTimers:{} as Record<string,number>,trail:undefined as (Point&{until:number})|undefined,locker:[] as Item[],worn:Array<number>(6).fill(0),lootCount:0,gearKills:0,revision:0,
  maxMp:100,qTotal:0,dashTotal:0,qCredit:0,criticalHits:0,legendHits:0,gearDamage:0}
@@ -82,6 +82,35 @@ export function change(w:World,p:Hero,action:string,uid:number,rev:number){
  p.ward=Math.min(p.ward,Math.floor(p.maxHp*limits.totalWard/100))
  p.revision++
  return true
+}
+export function equipStarterGear(p:Hero,starter:Item[]){
+ if(!Array.isArray(starter)||!starter.length)return
+ const before=stats(p)
+ let nextUid=900000
+ for(const raw of starter){
+  if(!raw||!Number.isInteger(raw.slot)||raw.slot<0||raw.slot>=slots.length)continue
+  if(p.worn[raw.slot])continue
+  const uid=++nextUid
+  const item:Item={
+   uid,
+   slot:raw.slot,
+   tier:Math.max(0,Math.min(3,Math.floor(Number(raw.tier||0)))),
+   set:Math.max(0,Math.min(sets.length-1,Math.floor(Number(raw.set||0)))),
+   mods:Array.isArray(raw.mods)?raw.mods.filter(m=>m in values):[],
+   ice:!!raw.ice,
+   locked:true,
+   fresh:false,
+   brought:true
+  }
+  p.locker.push(item)
+  p.worn[item.slot]=uid
+ }
+ const after=stats(p)
+ p.maxHp+=after.hp-before.hp
+ p.hp=p.maxHp
+ p.maxMp=100+metaBonus(p.metaLevel).mp+after.mana
+ p.mp=p.maxMp
+ p.revision++
 }
 export function cooldown(base:number,percent:number,flat=0){
  return Math.max(Math.ceil(base*(100-limits.cdr)/100),Math.ceil(base*(100-percent)/100-flat))

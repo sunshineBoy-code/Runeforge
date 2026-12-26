@@ -35,6 +35,7 @@ export interface HallApi{
  saveProfile:(patch:Partial<HallProfile>)=>void
  refreshState:()=>Promise<void>
  waitingRoomCode:()=>string
+ stashAction:(action:'wear'|'remove'|'lock'|'salvage',uid:number)=>Promise<any>
 }
 
 export function mountHall(
@@ -367,6 +368,18 @@ export function mountHall(
    panel.querySelector('h2')?.after(msg)
   }
  })
+ socket.on('lootExtracted',(info:{count:number,total:number})=>{
+  const text='成功带出副本装备 ×'+info.count+'，已存入首页装备库（当前 '+info.total+' / 40）'
+  notice=text
+  const panel=document.querySelector('#finalReport[open]')
+  if(panel){
+   const msg=document.createElement('p')
+   msg.className='xpNotice'
+   msg.textContent=text
+   panel.querySelector('h2')?.after(msg)
+  }
+  void syncState(true)
+ })
  socket.on('invite',a=>{invite=a.code;notice=a.name+' 邀请你组队';tab='队伍';if(box.open)draw()})
  let seen=''
  async function syncBackground(){
@@ -445,6 +458,16 @@ export function mountHall(
   },
   saveProfile,
   refreshState:()=>syncState(true),
-  waitingRoomCode:()=>data?.m&&!data.m.started?String(data.m.code):''
+  waitingRoomCode:()=>data?.m&&!data.m.started?String(data.m.code):'',
+  stashAction:async(action,uid)=>{
+   if(!authed||!sessionToken()){showGate('请先登录账号');return {error:'请先登录账号'}}
+   const r=await call('stash',{action,uid})
+   if(r.ok&&data){
+    if(r.stash)data.stash=r.stash
+    if(r.progression){data.progression=r.progression;updateAccountHeader(data)}
+    callbacks.onState?.(data)
+   }
+   return r
+  }
  }
 }
