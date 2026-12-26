@@ -34,16 +34,16 @@ try{
   stop=true
   h.skill=h.spellCD=3
   await p.waitForTimeout(120)
-  await p.keyboard.press('q');await p.keyboard.press('e')
-  await p.waitForFunction(()=>document.querySelector('#queued').textContent.includes('Q + E'))
+  await p.keyboard.press('3');await p.keyboard.press('4')
+  await p.waitForFunction(()=>document.querySelector('#queued').textContent.includes('3 + 4'))
   await p.evaluate(()=>window.dispatchEvent(new Event('blur')))
   await p.waitForFunction(()=>!document.querySelector('#queued').textContent)
   assert(!h.request&&h.spellAim===null)
-  await p.keyboard.press('e')
+  await p.keyboard.press('4')
   await p.waitForSelector('#queued:not(:empty)')
   stop=false;await p.waitForTimeout(400)
   assert.equal(h.casts,1)
-  await p.keyboard.press('q');await p.waitForTimeout(350)
+  await p.keyboard.press('3');await p.waitForTimeout(350)
   assert(h.skill>0)
   assert.deepEqual(errors,[]);await p.close()
  }

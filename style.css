@@ -76,7 +76,7 @@ dd{text-align:right;color:#ffd99e;margin:0}
 #slots{display:flex;gap:.35em;pointer-events:auto}
 #slots button{width:3.9em;aspect-ratio:1;position:relative;border:2px ridge #987a5a;box-shadow:inset 0 0 7px black;background-image:url(/skillsatlas.png);background-size:300% 200%;filter:saturate(.85) brightness(.84)}
 #slots button:hover,#slots button.selected{filter:none;border:2px solid #ffd389;box-shadow:0 0 .65em #f99529c9,inset 0 0 .35em #ffb646}
-#slots b{position:absolute;left:0;top:0;background:#090604bf;font: bold .86em Georgia;color:#ffebc0;padding:0 .24em .12em}
+#slots b{position:absolute;left:0;top:0;background:#090604cf;font: bold .75em "Microsoft YaHei",Georgia;line-height:1.25;color:#ffebc0;padding:.08em .28em}
 #active,#evade{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;background:linear-gradient(90deg,transparent,#0e0a08ed 22% 78%,transparent);padding:.1em 3em;color:#ffe4b6}
 #active{bottom:105%;font:bold 1.1em var(--serif)}
 #evade{top:100%;font-size:.76em;text-align:center}
@@ -127,12 +127,13 @@ dialog{max-height:93vh;overflow-y:auto}
 #talent{display:grid;gap:.65vh;color:#e5cfb2;font-size:clamp(11px,min(1.12vw,1.85vh),19px)}
 #talent strong{color:var(--accent);font: bold 1.15em var(--serif)}
 #rack{display:flex;align-items:center}
-#power,body:not([data-role=mage]) #slots button{display:grid;place-items:center;position:relative;width:3.9em;aspect-ratio:1;color:var(--accent);border:2px ridge #95734c;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--accent) 25%,#15101b),#110d0a 77%);background-size:100% 100%;overflow:hidden;pointer-events:auto}
+#power,#spellBtn,body:not([data-role=mage]) #slots button{display:grid;place-items:center;position:relative;width:3.9em;aspect-ratio:1;color:var(--accent);border:2px ridge #95734c;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--accent) 25%,#15101b),#110d0a 77%);background-size:100% 100%;overflow:hidden;pointer-events:auto}
 #power{border-color:var(--accent);margin-left:.8em}
-#power svg,#slots svg{width:78%;filter:drop-shadow(0 0 .25em currentColor)}
-#power i{position:absolute;bottom:0;left:0;right:0;background:#06060dd4}
-#power span{position:absolute;font:bold 1.3em Georgia;color:#fff;text-shadow:0 2px 2px black}
-#power b{position:absolute;top:0;left:0;background:#130909bf;color:#fff2d0;padding:0 .2em;font:bold .92em Georgia}
+#spellBtn{--accent:#98deff;border-color:#7bc7f7;margin-left:.35em}
+#power svg,#spellBtn svg,#slots svg{width:78%;filter:drop-shadow(0 0 .25em currentColor)}
+#power i,#spellBtn i{position:absolute;bottom:0;left:0;right:0;background:#06060dd4}
+#power span,#spellBtn span{position:absolute;font:bold 1.3em Georgia;color:#fff;text-shadow:0 2px 2px black}
+#power b,#spellBtn b{position:absolute;top:0;left:0;background:#130909bf;color:#fff2d0;padding:0 .2em;font:bold .92em Georgia}
 body:not([data-role=mage]) #slots button.selected{border-color:var(--accent);box-shadow:inset 0 0 1em color-mix(in srgb,var(--accent) 35%,transparent)}
 #continueRun,.saveRun,#runList button{color:#ffe6b1;border:1px solid #b48b4e;background:linear-gradient(#3f3121,#22180f);padding:9px 15px;font:14px var(--serif)}
 #continueRun{position:absolute;left:2.7vw;top:62px;z-index:4}

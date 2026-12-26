@@ -257,7 +257,7 @@ export class Renderer{
   return {x:clamp((p.x-innerWidth/2)/this.factor+this.cam.x,35,1765),
   y:clamp(((p.y-innerHeight/2)/this.factor+this.cam.y)/Y,35,1265)}
  }
- draw(c:C,t:number,delta:number,w:World,id:string,dest?:Point){
+ draw(c:C,t:number,delta:number,w:World,id:string){
   remaining=budget(cfg.combatParticles)
   const me=w.people[id]
   if(!me)return
@@ -312,10 +312,6 @@ export class Renderer{
    arc(c,h.end?.x??h.x,h.end?.y??h.y,h.r,0,tau,'#ffca7d',3);c.restore()
    const end=h.end||h
    text(c,countdown(h.t),end.x,(end.y+h.r)*Y+14,15,'#ffdb96')
-  }
-  if(dest){
-   oval(c,dest.x,dest.y*Y,13,6,'#ffdd8666')
-   oval(c,dest.x,dest.y*Y,5,2,'#ffe7b4')
   }
   // Ground fire stays below attack telegraphs, combatants and projectiles.
   for(const f of w.fires)if(this.veil.visible(f)){

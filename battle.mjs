@@ -31,9 +31,8 @@ try{
  observer=io(url,{auth:{room}})
  let w,fire=false,peak=0
  observer.on('world',v=>{w=v;peak=Math.max(peak,v.fires.length);if(v.fires.length)fire=true})
- await page.keyboard.press('6')
  await page.mouse.move(1100,400)
- await page.mouse.down()
+ await page.keyboard.down('2')
  for(let i=0;i<50&&!fire;i++)await page.waitForTimeout(110)
  await page.waitForTimeout(240)
  await page.screenshot({path:'flames.png'})
@@ -41,7 +40,7 @@ try{
  await page.mouse.move(370,410)
  await page.waitForTimeout(700)
  await page.screenshot({path:'sweep.png'})
- await page.mouse.up()
+ await page.keyboard.up('2')
  assert.ok(fire)
  console.log('six previews, two-way actor toggle, fire patches',peak)
  // Wait for the server to acknowledge release and resolve every projectile.

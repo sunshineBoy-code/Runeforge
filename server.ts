@@ -252,7 +252,7 @@ io.on('connection',s=>{
   const b=Number.isInteger(i.b)&&i.b>=0&&i.b<jobs[p.role].attacks.length?i.b:0
   if(!p.hp)return
   if(i.cast||i.roll||i.x||i.y)resetAid(p)
-  if(i.cast&&!p.input.cast)p.tap={a:i.a,b,t:feel.tap}
+  if(i.cast&&(!p.input.cast||(b!==p.input.b&&(!p.tap||b!==0))))p.tap={a:i.a,b,t:feel.tap}
   p.input={x:Math.max(-1,Math.min(i.x,1)),y:Math.max(-1,Math.min(i.y,1)),a:i.a,walk:!!i.walk,cast:!!i.cast,roll:p.input.roll||!!i.roll,b}
  })
  s.on('restart',(draft)=>{
