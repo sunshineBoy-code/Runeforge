@@ -156,7 +156,7 @@ export class Dungeon{
   }
   if(!vibrate){this.shake=0}
  }
- draw(c:CanvasRenderingContext2D,ms:number,delta:number,w:World,id:string,dest?:Point){
+ draw(c:CanvasRenderingContext2D,ms:number,delta:number,w:World,id:string){
   const me=w.people[id];if(!me)return
   if(innerWidth!==this.width||innerHeight!==this.height)this.resize()
   c.clearRect(0,0,this.width,this.height)
@@ -225,7 +225,6 @@ export class Dungeon{
    text(tx,ty+23,countdown(h.t),'#ffdb96',15)
    a.ring(0xff5232,mapX(end.x),.12,mapZ(end.y),h.r/unit*progress,'lit')
   }
-  if(dest)a.ring(0xffecad,mapX(dest.x),.07,mapZ(dest.y),.31,'lit',2)
   this.monsters.begin()
   for(const m of w.mobs){
    if(!this.veil.visible(m))continue

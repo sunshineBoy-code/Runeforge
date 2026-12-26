@@ -1,6 +1,7 @@
-export const controls:Record<string,string>={KeyW:'向上',KeyS:'向下',KeyA:'向左',KeyD:'向右',Space:'闪避',KeyQ:'职业技能',KeyE:'施法',KeyR:'救援',KeyG:'标记',KeyF:'交互',KeyC:'装备',KeyB:'拼装',KeyM:'地图'}
-export const options={storage:'spell-options-083',max:100,quality:['auto','full','mid','low'],particles:[1,.65,.35]}
-export const defaults={master:72,music:38,effects:80,muted:false,quality:'auto',particles:0,fps:false,feedback:true,bindings:Object.fromEntries(Object.keys(controls).map(k=>[k,k]))}
+export const controls:Record<string,string>={KeyW:'向上',KeyS:'向下',KeyA:'向左',KeyD:'向右',Space:'闪避',Digit1:'技能一',Digit2:'技能二',KeyQ:'职业技能',KeyE:'拼装法术',KeyR:'救援',KeyG:'标记',KeyF:'交互',KeyC:'装备',KeyB:'拼装',KeyM:'地图'}
+export const options={storage:'spell-options-wasd',max:100,quality:['auto','full','mid','low'],particles:[1,.65,.35]}
+const defaultBindings:Record<string,string>={...Object.fromEntries(Object.keys(controls).map(k=>[k,k])),KeyQ:'Digit3',KeyE:'Digit4'}
+export const defaults={master:72,music:38,effects:80,muted:false,quality:'auto',particles:0,fps:false,feedback:true,bindings:defaultBindings}
 export function parsePrefs(raw:string){
  const p=structuredClone(defaults)
  try{
@@ -14,10 +15,10 @@ export function parsePrefs(raw:string){
  }catch{}
  return p
 }
-export function allowed(code:string){return /^(Key[A-Z]|Space)$/.test(code)}
+export function allowed(code:string){return /^(Key[A-Z]|Digit[1-9]|Space)$/.test(code)}
 function load(){try{return parsePrefs(localStorage.getItem(options.storage)||'{}')}catch{return parsePrefs('{}')}}
 export const prefs=load()
 export function savePrefs(){try{localStorage.setItem(options.storage,JSON.stringify(prefs));return true}catch{return false}}
-export const displayKey=(key:string)=>prefs.bindings[key]?.replace('Key','').replace('Space','空格')||key
+export const displayKey=(key:string)=>prefs.bindings[key]?.replace(/^(Key|Digit)/,'').replace('Space','空格')||key
 export function action(code:string){return Object.keys(controls).find(k=>prefs.bindings[k]===code)??(allowed(code)?'':code)}
 export function budget(n:number){return Math.floor(n*options.particles[prefs.particles])}

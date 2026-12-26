@@ -11,10 +11,10 @@ import {recipe} from './forge.ts'
 import {pathOf,paths,has} from './paths.ts'
 import {hud as showHud,Rewards} from './journey.ts'
 import {jobs,roles,tips,type Role} from './roles.ts'
-import {clearPosts,relative,toward} from './layout.ts'
+import {relative} from './layout.ts'
 import {Dungeon} from './scene3.ts'
 import {io} from 'socket.io-client'
-import {type World,type Point,project,player} from './world.ts'
+import {type World,project,player} from './world.ts'
 import {Renderer} from './render.ts'
 import {settings} from './settings.ts'
 import {action,prefs,savePrefs,displayKey} from './preferences.ts'
@@ -90,8 +90,16 @@ const glyphs={
  control:'M24 2 L30 13 L24 22 L18 13 Z M24 46 L18 35 L24 26 L30 35 Z M4 13 L17 14 L22 23 L11 23 Z M44 13 L31 14 L26 23 L37 23 Z M4 35 L11 25 L22 25 L17 34 Z M44 35 L37 25 L26 25 L31 34 Z'
 }
 function emblem(id:Role){return '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="'+glyphs[id]+'"/></svg>'}
-let w:World|undefined,b=0,cast=false,roll=false,walking=false,dead=false
-let dest:Point|undefined,mouse={x:innerWidth*.7,y:innerHeight*.5},notice=0
+const roleSlots:Record<Role,[number,number,number]>={
+ mage:[0,4,3],
+ warrior:[0,1,2],
+ healer:[0,1,2],
+ control:[0,1,2]
+}
+const spellGlyph='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M24 3 L31 17 L45 24 L31 31 L24 45 L17 31 L3 24 L17 17 Z M24 12 L19 24 L24 36 L29 24 Z"/></svg>'
+let w:World|undefined,lmb=false,barSlot=-1,roll=false,dead=false,imeTipAt=0
+let skillHeld:(1|2)[]=[]
+let mouse={x:innerWidth*.7,y:innerHeight*.5},notice=0
 const keys=new Set<string>()
 const container=$('#game')
 const viewport=document.createElement('canvas'), overlay=document.createElement('canvas')
@@ -126,6 +134,7 @@ feedback.onchange=()=>{prefs.feedback=feedback.checked;savePrefs()}
 settings(()=>{resetInput();if(socket.connected)socket.emit('rescue',false)},()=>{
  const talent=$('#talent strong')
  if(talent.textContent)talent.textContent=talent.textContent.replace(/^[^　]+/,displayKey('KeyQ'))
+ syncSlotUi()
  quality.value=prefs.quality;meter.checked=prefs.fps;feedback.checked=prefs.feedback;resolution()
 })
 const gallery=$('#gallery'),preview=$('#preview')
@@ -227,18 +236,28 @@ $('#audio').onclick=()=>{
  unlock();const m=mute()
  $('#audio').classList.toggle('off',m);$('#audio').title=m?'开启声音':'静音';if(!m)chime()
 }
-function choose(j:number){
- b=j
- document.querySelectorAll('#slots button').forEach((el,i)=>el.classList.toggle('selected',i===j))
- $('#active').textContent=jobs[role].attacks[j]+'　·　Q '+jobs[role].q
- send()
+function activeSlot():0|1|2|undefined{
+ if(barSlot>=0)return barSlot as 0|1|2
+ if(skillHeld.length)return skillHeld[skillHeld.length-1]
+ return lmb?0:undefined
 }
-const power=$('#power')
+function syncSlotUi(){
+ const cur=activeSlot()??0
+ document.querySelectorAll('#slots button').forEach((el,i)=>el.classList.toggle('selected',i===cur))
+ const [s0,s1,s2]=roleSlots[role],atk=jobs[role].attacks
+ const k1=displayKey('Digit1'),k2=displayKey('Digit2')
+ const badges=['左键',k1,k2]
+ document.querySelectorAll('#slots button b').forEach((el,i)=>{if(el.textContent!==badges[i])el.textContent=badges[i]})
+ $('#active').textContent='左键 '+atk[s0]+'　·　'+k1+' '+atk[s1]+'　·　'+k2+' '+atk[s2]
+}
+const power=$('#power'),spellBtn=$('#spellBtn')
+spellBtn.insertAdjacentHTML('afterbegin',spellGlyph)
 function useSkill(){
  if(!menu.hidden||dialog.open||!w?.people[memberId!]?.hp)return
  socket.emit('skill')
 }
 power.onclick=()=>{power.blur();useSkill()}
+spellBtn.onclick=()=>{spellBtn.blur();if(menu.hidden&&!dialog.open)send(true)}
 function selectPath(){
  $('#seedBox').hidden=!chapter
  $('#story').setAttribute('aria-pressed',String(chapter&&!campaign))
@@ -285,18 +304,20 @@ function pick(next:Role){
  power.title=job.q+' · '+job.detail
  power.setAttribute('aria-label',power.title)
  $('#slots').replaceChildren()
- job.attacks.forEach((n,i)=>{
- const el=document.createElement('button')
- el.title=n+' · '+tips[role][i]+' · 8 魔力';el.setAttribute('aria-label',n)
- el.innerHTML='<b>'+(i+1)+'</b>';el.style.backgroundPosition=(i%3*50)+'% '+(i<3?0:100)+'%'
- if(role!=='mage'){
-  const symbols=['M24 4 L34 24 L24 44 L14 24 Z M24 13 L20 24 L24 35 L28 24 Z','M24 4 L29 19 L24 35 L19 19 Z M4 12 L16 21 L19 36 L7 27 Z M44 12 L32 21 L29 36 L41 27 Z','M24 3 L41 23 L24 43 L7 23 Z M24 10 L13 23 L24 36 L35 23 Z M24 16 L30 23 L24 30 L18 23 Z']
-  el.innerHTML+='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="'+symbols[i]+'"/></svg>'
- }
- el.onclick=()=>{el.blur();choose(i);chime()}
- $('#slots').append(el)
-})
- choose(0)
+ const badges=['左键',displayKey('Digit1'),displayKey('Digit2')]
+ roleSlots[role].forEach((attackIdx,slotIdx)=>{
+  const n=job.attacks[attackIdx]
+  const el=document.createElement('button')
+  el.title=badges[slotIdx]+' · '+n+' · '+tips[role][attackIdx]+' · 8 魔力';el.setAttribute('aria-label',n)
+  el.innerHTML='<b>'+badges[slotIdx]+'</b>';el.style.backgroundPosition=(attackIdx%3*50)+'% '+(attackIdx<3?0:100)+'%'
+  if(role!=='mage'){
+   const symbols=['M24 4 L34 24 L24 44 L14 24 Z M24 13 L20 24 L24 35 L28 24 Z','M24 4 L29 19 L24 35 L19 19 Z M4 12 L16 21 L19 36 L7 27 Z M44 12 L32 21 L29 36 L41 27 Z','M24 3 L41 23 L24 43 L7 23 Z M24 10 L13 23 L24 36 L35 23 Z M24 16 L30 23 L24 30 L18 23 Z']
+   el.innerHTML+='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="'+symbols[attackIdx]+'"/></svg>'
+  }
+  el.onpointerdown=e=>{if(e.button===0){e.stopPropagation();el.blur();barSlot=slotIdx;syncSlotUi();send()}}
+  $('#slots').append(el)
+ })
+ syncSlotUi()
  if(dead&&socket.connected)socket.emit('role',role)
 }
 for(const key of roles){
@@ -360,6 +381,7 @@ function display(play:boolean){
  $('#saveBox').hidden=!play
  $('#leaveRun').hidden=!play
  if(!play){$('#saveMessage').hidden=true;refreshRuns()}
+ else (document.activeElement as HTMLElement|null)?.blur?.()
  hud.hidden=!play
  $('#invite').hidden=$('#help').hidden=!play
 }
@@ -472,6 +494,12 @@ socket.on('world',(v:World)=>{
  $('#power span').textContent=p.skill?(p.skill/30).toFixed(1):''
  power.classList.toggle('cooling',!!p.skill)
  $('#power').setAttribute('aria-disabled',String(p.skill>feel.queue||p.request||!!p.chill))
+ const spec=recipe(p.role,p.kit,p.bag)
+ spellBtn.title=spec.name+' · '+spec.cost+' 魔力'
+ $('#spellBtn i').style.height=(p.spellCD?Math.min(100,p.spellCD/spec.cd*100):0)+'%'
+ $('#spellBtn span').textContent=p.spellCD?(p.spellCD/30).toFixed(1):''
+ spellBtn.classList.toggle('cooling',!!p.spellCD)
+ spellBtn.setAttribute('aria-disabled',String(p.spellCD>feel.queue||p.spellAim!=null||!!p.chill||p.mp<spec.cost))
  for(const [el,val] of [['#health',p.hp],['#mana',p.mp]] as const){
   $(el+' div').style.height=(el==='#health'?val/p.maxHp*100:val/p.maxMp*100)+'%'
   $(el+' span').textContent=''+(el==='#health'?Math.ceil(val):Math.floor(val))
@@ -514,7 +542,8 @@ socket.on('disconnect',()=>{theme('menu');hideReport();document.body.classList.r
 })
 let sent='',sentAt=0
 function resetInput(){
- keys.clear();cast=walking=roll=false;dest=undefined;sent=''
+ keys.clear();lmb=roll=false;barSlot=-1;skillHeld=[];sent=''
+ syncSlotUi()
  if(socket.connected&&w?.stage==='fight')socket.emit('cancel')
  send()
 }
@@ -524,14 +553,12 @@ game.oncontextmenu=e=>e.preventDefault()
 game.onpointerdown=e=>{
  if(dialog.open||!menu.hidden||!$('#loot').hidden)return
  pointer(e)
- if(e.button===0)cast=true
- if(e.button===2){walking=true;dest=view.worldPoint(mouse);if(w)clearPosts(dest,w)}
+ if(e.button===0){lmb=true;syncSlotUi()}
  send()
 }
 window.onpointermove=pointer
 window.onpointerup=e=>{
- if(e.button===0)cast=false
- if(e.button===2)walking=false
+ if(e.button===0){lmb=false;barSlot=-1;syncSlotUi()}
  send()
 }
 
@@ -581,6 +608,9 @@ window.onkeydown=e=>{
  if(bench.open)return
  if(!gallery.hidden){if(e.key==='Escape')leave();return}
  if(dialog.open||!menu.hidden||!$('#loot').hidden)return
+ if((e.isComposing||e.keyCode===229)&&performance.now()-imeTipAt>4000){
+  imeTipAt=performance.now();toast('请切换为英文输入法以使用 WASD 与技能键')
+ }
  if(!e.repeat&&code==='KeyG'&&w?.stage==='fight')socket.emit('signal',view.worldPoint(mouse))
  if(!e.repeat&&code==='KeyR'&&w?.stage==='fight'){
   resetInput();socket.emit('rescue',true);return
@@ -590,27 +620,31 @@ window.onkeydown=e=>{
  if(code==='KeyQ'&&!e.repeat)useSkill()
  if(code==='KeyM'&&!e.repeat)view.veil.map=!view.veil.map
  if(code==='Space'){e.preventDefault();if(!e.repeat)roll=true}
- if(/^[1-6]$/.test(e.key)&&+e.key<=jobs[role].attacks.length&&!e.repeat)choose(+e.key-1)
+ if(code==='Digit1'||code==='Digit2'){
+  e.preventDefault()
+  const s=(code==='Digit1'?1:2) as 1|2
+  if(!skillHeld.includes(s)){skillHeld.push(s);syncSlotUi()}
+ }
+ if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(code))e.preventDefault()
  keys.add(code);if(!e.repeat)send()
 }
-window.onkeyup=e=>{const code=action(e.code);if(code==='KeyR'&&socket.connected)socket.emit('rescue',false);keys.delete(code);send()}
+window.onkeyup=e=>{
+ const code=action(e.code)
+ if(code==='KeyR'&&socket.connected)socket.emit('rescue',false)
+ if(code==='Digit1'||code==='Digit2'){
+  const s=(code==='Digit1'?1:2) as 1|2
+  skillHeld=skillHeld.filter(x=>x!==s);syncSlotUi()
+ }
+ keys.delete(code);send()
+}
 window.onblur=resetInput
 function send(spell=false){
  const p=w?.people[memberId!]
  if(!socket.connected||!p||dead||w?.stage!=='fight')return
- const k=(s:string)=>+keys.has('Key'+s)
- let x=k('D')-k('A'),y=k('S')-k('W')
+ const k=(s:string,arrow:string)=>+(keys.has('Key'+s)||keys.has(arrow))
+ let x=k('D','ArrowRight')-k('A','ArrowLeft'),y=k('S','ArrowDown')-k('W','ArrowUp')
+ if((x||y)&&spatial)({x,y}=relative(x,y))
  const point=view.worldPoint(mouse)
- if(walking){dest={...point};clearPosts(dest,w)}
- if(x||y){
-  dest=undefined
-  if(spatial)({x,y}=relative(x,y))
- }
- if(dest){
-  const l=Math.hypot(dest.x-p.x,dest.y-p.y)
-  if(l<12)dest=undefined
-  else {({x,y}=toward(p,dest,w))}
- }
  const aim=view instanceof Dungeon?view.worldPoint(mouse,1.13):{x:point.x,y:point.y+27/project}
  const a=Math.atan2(aim.y-p.y,aim.x-p.x)
  if(spell&&p.hp){
@@ -619,6 +653,7 @@ function send(spell=false){
   else if(p.mp<recipe(p.role,p.kit,p.bag).cost)toast('魔力不足')
   else socket.emit('spell',a)
  }
+ const slot=activeSlot(),cast=slot!==undefined,b=roleSlots[role][slot??0]
  const packet={x,y,a,cast,roll,b,walk:keys.has('ShiftLeft')||keys.has('ShiftRight')}
  // Ignore subpixel camera drift while idle. Always send the original angle.
  const key=JSON.stringify(!cast&&!roll&&!x&&!y?{...packet,a:a.toFixed(4)}:packet),now=performance.now()
@@ -635,7 +670,7 @@ function frame(time:number){
  if(!gallery.hidden)animateDemo(time,delta)
  else if(menu.hidden&&w?.stage==='fight'&&memberId&&$('#loot').hidden){
   if(!document.hidden&&monitor.sample(delta))resolution()
-  view.draw(context,time,delta,w,memberId,dest)
+  view.draw(context,time,delta,w,memberId)
   if(w.act===2){
    const c=context
    c.save();c.resetTransform()

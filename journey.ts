@@ -40,13 +40,13 @@ export function hud(w:World,p:Hero){
  show('talents',p.cards.map(i=>cards[i][0]).join(' · '))
  const meters=[
   '白焰 '+w.fires.filter(f=>f.white&&w.people[f.id]===p).length,
-  '星火 '+p.stars+'/3'+(p.stars===3?'　1 号齐射':''),
-  p.counter?'反击 '+(p.counter/30).toFixed(1)+'s　按 3':p.guardTime?'格挡中':'迎击蓄力',
+  '星火 '+p.stars+'/3'+(p.stars===3?'　左键齐射':''),
+  p.counter?'反击 '+(p.counter/30).toFixed(1)+'s　按 '+displayKey('Digit2'):p.guardTime?'格挡中':'迎击蓄力',
   '动量 '+Math.floor(p.motion)+'/3',
   '溢光转盾 '+(has(p,'余辉')?80:60)+'%',
-  '圣印　3 引爆 · Q 救援',
-  p.fieldCD?'冰域 '+(p.fieldCD/30).toFixed(1)+'s':'冰域就绪　减速后按 1',
-  '霜晶　1 号击碎'
+  '圣印　'+displayKey('Digit2')+' 引爆 · '+displayKey('KeyQ')+' 救援',
+  p.fieldCD?'冰域 '+(p.fieldCD/30).toFixed(1)+'s':'冰域就绪　减速后左键',
+  '霜晶　左键击碎'
  ]
  show('meter',meters[p.path])
  const id=Object.keys(w.people).find(key=>w.people[key]===p)!
@@ -109,7 +109,7 @@ export class Rewards{
    show('verdict',win?(w.act===2?'霜骨君王已倒下。':'守门人已倒下。')+(p.prize>=0?'通关战利品 · '+runeLabel(p.prize)+'。':'')+'符文仅限本局。':'再试一次　·　'+path.tip)
    for(const q of all){
     const div=document.createElement('article')
-    div.innerHTML='<small>'+jobs[q.role].name+' · '+(q.slot+1)+'</small><strong>'+paths[q.path].name+'</strong>伤害 '+Math.round(q.stats.damage)+'<br>治疗 '+Math.round(q.stats.healed)+'　防护 '+Math.round(q.stats.blocked)+'<br>冻结与霜印 '+q.stats.freezes+' 次<br>金币 '+q.coins+'　击杀 '+q.kills+'<br>E 施法 '+q.casts+'　触发 '+q.procs+'<br>救援队友 '+q.rescues+' 次'
+    div.innerHTML='<small>'+jobs[q.role].name+' · '+(q.slot+1)+'</small><strong>'+paths[q.path].name+'</strong>伤害 '+Math.round(q.stats.damage)+'<br>治疗 '+Math.round(q.stats.healed)+'　防护 '+Math.round(q.stats.blocked)+'<br>冻结与霜印 '+q.stats.freezes+' 次<br>金币 '+q.coins+'　击杀 '+q.kills+'<br>'+displayKey('KeyE')+' 施法 '+q.casts+'　触发 '+q.procs+'<br>救援队友 '+q.rescues+' 次'
     el('choices').append(div)
    }
    return
